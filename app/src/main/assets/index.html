@@ -1,36 +1,120 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>PipTraderAI Pro — MT5 Auto Scalper</title>
     <style>
-        :root {
+        :root,
+        html[data-theme="dark"] {
             color-scheme: dark;
             --bg-void: #0a0d14;
             --bg-body: #0b0e17;
             --bg-card: rgba(19, 24, 38, 0.96);
+            --bg-surface-solid: #131826;
             --bg-field: #0d111b;
-            --bg-pill: rgba(22, 27, 38, 0.94);
+            --bg-field-muted: rgba(13, 17, 27, 0.85);
+            --bg-pill: rgba(22, 27, 38, 0.95);
+            --bg-elevated: #1e293b;
+            --bg-toast: #181421;
+            --bg-modal-backdrop: rgba(0, 0, 0, 0.78);
             --border-slate: rgba(30, 41, 59, 0.92);
+            --border-subtle: #1e293b;
             --border-input: #334155;
-            --text-white: #ffffff;
+            --shadow-card: 0 20px 40px rgba(0, 0, 0, 0.48);
+            --shadow-nav: 0 16px 36px rgba(0, 0, 0, 0.55);
+
+            --text-primary: #ffffff;
             --text-200: #e2e8f0;
             --text-300: #cbd5e1;
             --text-400: #94a3b8;
             --text-500: #64748b;
-            --emerald-300: #6ee7b7;
-            --emerald-400: #34d399;
-            --emerald-500: #10b981;
-            --emerald-dark: #062419;
+
+            /* Luminous Red Theme Tokens */
+            --red-300: #ff7a92;
+            --red-400: #ff3b5c;
+            --red-500: #ff1744;
+            --red-600: #e60032;
+            --red-glow-strong: rgba(255, 23, 68, 0.58);
+            --red-glow-soft: rgba(255, 38, 78, 0.32);
+            --red-soft-bg: rgba(255, 23, 68, 0.16);
+            --red-soft-border: rgba(255, 59, 92, 0.44);
+            --red-text-on: #ffffff;
+
+            /* Secondary Accents */
+            --buy-accent: #22d3ee;
+            --buy-soft-bg: rgba(34, 211, 238, 0.14);
+            --buy-soft-border: rgba(34, 211, 238, 0.38);
+
             --indigo-400: #818cf8;
             --indigo-500: #6366f1;
             --indigo-600: #4f46e5;
             --amber-400: #fbbf24;
             --amber-500: #f59e0b;
-            --rose-300: #fda4af;
-            --rose-400: #fb7185;
-            --rose-500: #f43f5e;
+
+            --nav-active-bg: linear-gradient(180deg, rgba(255, 59, 92, 0.22) 0%, rgba(255, 23, 68, 0.08) 100%);
+            --nav-active-border: rgba(255, 59, 92, 0.40);
+            --ambient-gradient:
+                radial-gradient(circle at 86% 24%, rgba(255, 23, 68, 0.18) 0%, transparent 46%),
+                radial-gradient(circle at 14% 64%, rgba(255, 59, 92, 0.12) 0%, transparent 44%),
+                radial-gradient(circle at 50% 96%, rgba(255, 77, 109, 0.14) 0%, transparent 42%),
+                #0a0d14;
+            --scrollbar-thumb: rgba(255, 59, 92, 0.28);
+        }
+
+        html[data-theme="light"] {
+            color-scheme: light;
+            --bg-void: #f4f6fb;
+            --bg-body: #f4f6fb;
+            --bg-card: rgba(255, 255, 255, 0.96);
+            --bg-surface-solid: #ffffff;
+            --bg-field: #eef2f8;
+            --bg-field-muted: #f1f5f9;
+            --bg-pill: rgba(255, 255, 255, 0.96);
+            --bg-elevated: #e2e8f0;
+            --bg-toast: #ffffff;
+            --bg-modal-backdrop: rgba(15, 23, 42, 0.48);
+            --border-slate: rgba(203, 213, 225, 0.95);
+            --border-subtle: #dbe3ee;
+            --border-input: #cbd5e1;
+            --shadow-card: 0 12px 30px rgba(15, 23, 42, 0.08);
+            --shadow-nav: 0 12px 30px rgba(15, 23, 42, 0.12);
+
+            --text-primary: #0f172a;
+            --text-200: #1e293b;
+            --text-300: #334155;
+            --text-400: #475569;
+            --text-500: #64748b;
+
+            /* Luminous Red Theme Tokens (High-Contrast Light) */
+            --red-300: #ff4d6d;
+            --red-400: #e60039;
+            --red-500: #ff1744;
+            --red-600: #d50032;
+            --red-glow-strong: rgba(255, 23, 68, 0.42);
+            --red-glow-soft: rgba(255, 23, 68, 0.22);
+            --red-soft-bg: rgba(255, 23, 68, 0.10);
+            --red-soft-border: rgba(255, 23, 68, 0.34);
+            --red-text-on: #ffffff;
+
+            --buy-accent: #0284c7;
+            --buy-soft-bg: rgba(2, 132, 199, 0.11);
+            --buy-soft-border: rgba(2, 132, 199, 0.34);
+
+            --indigo-400: #4f46e5;
+            --indigo-500: #4f46e5;
+            --indigo-600: #4338ca;
+            --amber-400: #d97706;
+            --amber-500: #f59e0b;
+
+            --nav-active-bg: linear-gradient(180deg, rgba(255, 23, 68, 0.14) 0%, rgba(255, 23, 68, 0.05) 100%);
+            --nav-active-border: rgba(255, 23, 68, 0.34);
+            --ambient-gradient:
+                radial-gradient(circle at 88% 18%, rgba(255, 23, 68, 0.14) 0%, transparent 45%),
+                radial-gradient(circle at 12% 65%, rgba(255, 59, 92, 0.09) 0%, transparent 44%),
+                radial-gradient(circle at 50% 96%, rgba(255, 77, 109, 0.10) 0%, transparent 40%),
+                #f4f6fb;
+            --scrollbar-thumb: rgba(255, 23, 68, 0.30);
         }
 
         *, *::before, *::after {
@@ -40,7 +124,7 @@
         html, body {
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             background-color: var(--bg-body);
-            color: var(--text-white);
+            color: var(--text-primary);
             margin: 0;
             padding: 0;
             min-height: 100vh;
@@ -48,29 +132,27 @@
             -webkit-tap-highlight-color: transparent;
             user-select: none;
             -webkit-user-select: none;
+            transition: background-color 0.22s ease, color 0.22s ease;
         }
 
         .hidden {
             display: none !important;
         }
 
-        /* Ambient background glows */
+        /* Ambient luminous red glows */
         .ambient-bg {
             position: fixed;
             inset: 0;
             z-index: 0;
             overflow: hidden;
             pointer-events: none;
-            background:
-                radial-gradient(circle at 85% 30%, rgba(16, 185, 129, 0.10) 0%, transparent 45%),
-                radial-gradient(circle at 15% 65%, rgba(99, 102, 241, 0.10) 0%, transparent 45%),
-                radial-gradient(circle at 50% 95%, rgba(245, 158, 11, 0.12) 0%, transparent 40%),
-                #0a0d14;
+            background: var(--ambient-gradient);
+            transition: background 0.25s ease;
         }
 
         ::-webkit-scrollbar { width: 4px; }
         ::-webkit-scrollbar-track { background: transparent; }
-        ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 10px; }
+        ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 10px; }
 
         /* Main Shell */
         .app-main {
@@ -79,13 +161,13 @@
             width: 100%;
             max-width: 448px;
             margin: 0 auto;
-            padding: 16px 14px 124px 14px;
+            padding: 14px 14px 128px 14px;
             display: flex;
             flex-direction: column;
             align-items: center;
         }
 
-        /* Header */
+        /* Top Header */
         .top-header {
             width: 100%;
             display: flex;
@@ -99,66 +181,105 @@
         .brand-left {
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 9px;
             min-width: 0;
+            flex: 1;
         }
 
         .brand-icon {
             width: 34px;
             height: 34px;
             border-radius: 12px;
-            background: rgba(16, 185, 129, 0.15);
-            border: 1px solid rgba(16, 185, 129, 0.35);
+            background: var(--red-soft-bg);
+            border: 1px solid var(--red-soft-border);
+            box-shadow: 0 0 16px var(--red-glow-soft);
             display: flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
-            color: var(--emerald-400);
+            color: var(--red-400);
         }
 
         .brand-row {
             display: flex;
             align-items: center;
-            gap: 6px;
+            gap: 5px;
+            flex-wrap: wrap;
         }
 
         .brand-title {
             font-size: 14px;
             font-weight: 800;
             letter-spacing: -0.02em;
-            color: #ffffff;
+            color: var(--text-primary);
         }
 
         .elite-tag {
-            font-size: 9px;
+            font-size: 8.5px;
             font-weight: 800;
             text-transform: uppercase;
             padding: 2px 6px;
             border-radius: 5px;
-            background: var(--emerald-500);
-            color: var(--emerald-dark);
+            background: linear-gradient(90deg, var(--red-500), var(--red-300));
+            box-shadow: 0 0 12px var(--red-glow-soft);
+            color: var(--red-text-on);
             letter-spacing: 0.03em;
         }
 
         .brand-sub {
-            font-size: 10px;
+            font-size: 9.5px;
             color: var(--text-400);
             margin: 1px 0 0 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .top-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
+        /* Light / Dark Mode Switcher Pill on Top Side */
+        .theme-toggle-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            height: 34px;
+            padding: 0 10px;
+            border-radius: 999px;
+            background: var(--bg-surface-solid);
+            border: 1px solid var(--red-soft-border);
+            box-shadow: 0 0 12px var(--red-glow-soft);
+            color: var(--text-primary);
+            font-size: 10.5px;
+            font-weight: 700;
+            flex-shrink: 0;
+        }
+
+        .theme-toggle-btn .theme-icon {
+            color: var(--red-400);
+            display: inline-flex;
+            align-items: center;
         }
 
         .bridge-badge {
             display: flex;
             align-items: center;
-            gap: 6px;
-            padding: 5px 10px;
+            gap: 5px;
+            height: 34px;
+            padding: 0 9px;
             border-radius: 999px;
-            background: #131826;
-            border: 1px solid #1e293b;
+            background: var(--bg-surface-solid);
+            border: 1px solid var(--border-subtle);
             font-size: 10px;
             font-weight: 600;
             color: var(--text-400);
             flex-shrink: 0;
-            max-width: 150px;
+            max-width: 118px;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
@@ -172,12 +293,15 @@
         }
 
         .dot-amber { background: var(--amber-400); }
-        .dot-emerald { background: var(--emerald-400); }
+        .dot-luminous {
+            background: var(--red-500);
+            box-shadow: 0 0 10px var(--red-glow-strong);
+        }
         .dot-slate { background: var(--text-500); }
 
         @keyframes pulse-dot {
             0%, 100% { opacity: 1; transform: scale(1); }
-            50% { opacity: 0.5; transform: scale(0.92); }
+            50% { opacity: 0.55; transform: scale(0.92); }
         }
         .animate-pulse {
             animation: pulse-dot 1.8s infinite ease-in-out;
@@ -190,13 +314,15 @@
             backdrop-filter: blur(16px);
             -webkit-backdrop-filter: blur(16px);
             border: 1px solid var(--border-slate);
-            border-radius: 26px;
+            border-radius: 24px;
             padding: 16px;
-            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45);
+            box-shadow: var(--shadow-card);
+            transition: background-color 0.22s ease, border-color 0.22s ease;
         }
 
-        .card-emerald {
-            border-color: rgba(16, 185, 129, 0.32);
+        .card-luminous {
+            border-color: var(--red-soft-border);
+            box-shadow: var(--shadow-card), 0 0 24px var(--red-glow-soft);
         }
 
         .stack-lg {
@@ -252,7 +378,7 @@
         /* Form Fields */
         .field-box {
             background: var(--bg-field);
-            border: 1px solid #1e293b;
+            border: 1px solid var(--border-subtle);
             border-radius: 13px;
             padding: 8px 11px;
         }
@@ -272,7 +398,7 @@
             background: transparent;
             border: none;
             outline: none;
-            color: #ffffff;
+            color: var(--text-primary);
             font-size: 12px;
             font-weight: 600;
             font-family: inherit;
@@ -283,17 +409,18 @@
             font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
         }
 
-        .field-select option {
-            background-color: #0d111b;
-            color: #ffffff;
+        .field-select option,
+        .ai-select option {
+            background-color: var(--bg-surface-solid);
+            color: var(--text-primary);
         }
 
         .ai-select {
             background: var(--bg-field);
-            border: 1px solid #334155;
+            border: 1px solid var(--border-input);
             border-radius: 13px;
             padding: 10px 12px;
-            color: #ffffff;
+            color: var(--text-primary);
             font-size: 13px;
             font-weight: 600;
             outline: none;
@@ -311,13 +438,20 @@
         .pill-amber {
             background: rgba(245, 158, 11, 0.15);
             color: var(--amber-400);
-            border: 1px solid rgba(245, 158, 11, 0.28);
+            border: 1px solid rgba(245, 158, 11, 0.30);
         }
 
-        .pill-emerald {
-            background: rgba(16, 185, 129, 0.14);
-            color: var(--emerald-400);
-            border: 1px solid rgba(16, 185, 129, 0.30);
+        .pill-luminous {
+            background: var(--red-soft-bg);
+            color: var(--red-400);
+            border: 1px solid var(--red-soft-border);
+            box-shadow: 0 0 10px var(--red-glow-soft);
+        }
+
+        .pill-buy {
+            background: var(--buy-soft-bg);
+            color: var(--buy-accent);
+            border: 1px solid var(--buy-soft-border);
         }
 
         .pill-mono {
@@ -330,15 +464,16 @@
             border: none;
             outline: none;
             cursor: pointer;
-            transition: transform 0.12s ease, filter 0.15s ease, background-color 0.15s ease;
+            transition: transform 0.12s ease, filter 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
         }
         button:active { transform: scale(0.97); }
         button:disabled { opacity: 0.7; cursor: not-allowed; }
 
-        .emerald-cta {
-            background: linear-gradient(90deg, #10b981 0%, #14b8a6 100%);
-            box-shadow: 0 4px 20px rgba(16, 185, 129, 0.28);
-            color: var(--emerald-dark);
+        /* Luminous Red Primary CTA */
+        .luminous-cta {
+            background: linear-gradient(90deg, #ff0a3c 0%, #ff2e55 55%, #ff5470 100%);
+            box-shadow: 0 4px 22px var(--red-glow-strong), inset 0 1px 1px rgba(255, 255, 255, 0.35);
+            color: #ffffff;
             font-weight: 800;
             font-size: 12.5px;
             padding: 11px 16px;
@@ -347,14 +482,16 @@
             align-items: center;
             justify-content: center;
             gap: 6px;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
         }
 
-        .rose-cta {
-            background: rgba(244, 63, 94, 0.92);
-            color: #ffffff;
-            font-weight: 700;
+        .stop-cta {
+            background: var(--bg-elevated);
+            border: 1px solid var(--red-soft-border);
+            color: var(--red-400);
+            font-weight: 800;
             font-size: 12px;
-            padding: 11px 16px;
+            padding: 10px 14px;
             border-radius: 13px;
             display: inline-flex;
             align-items: center;
@@ -363,9 +500,9 @@
         }
 
         .slate-btn {
-            background: #1e293b;
-            border: 1px solid #334155;
-            color: #ffffff;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-input);
+            color: var(--text-primary);
             font-weight: 700;
             font-size: 12px;
             padding: 10px 14px;
@@ -379,9 +516,9 @@
         .buy-btn {
             padding: 10px 8px;
             border-radius: 12px;
-            background: rgba(16, 185, 129, 0.15);
-            border: 1px solid rgba(16, 185, 129, 0.35);
-            color: var(--emerald-400);
+            background: var(--buy-soft-bg);
+            border: 1px solid var(--buy-soft-border);
+            color: var(--buy-accent);
             font-weight: 800;
             font-size: 11.5px;
         }
@@ -389,9 +526,10 @@
         .sell-btn {
             padding: 10px 8px;
             border-radius: 12px;
-            background: rgba(244, 63, 94, 0.15);
-            border: 1px solid rgba(244, 63, 94, 0.35);
-            color: var(--rose-400);
+            background: var(--red-soft-bg);
+            border: 1px solid var(--red-soft-border);
+            box-shadow: 0 0 12px var(--red-glow-soft);
+            color: var(--red-400);
             font-weight: 800;
             font-size: 11.5px;
         }
@@ -399,8 +537,8 @@
         .close-all-btn {
             padding: 10px 8px;
             border-radius: 12px;
-            background: #1e293b;
-            border: 1px solid #334155;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-input);
             color: var(--text-200);
             font-weight: 700;
             font-size: 11.5px;
@@ -412,7 +550,7 @@
             align-items: center;
             gap: 8px;
             background: var(--bg-field);
-            border: 1px solid #1e293b;
+            border: 1px solid var(--border-subtle);
             border-radius: 13px;
             padding: 10px 11px;
             flex: 1;
@@ -424,7 +562,7 @@
         .checkbox-pill input {
             width: 15px;
             height: 15px;
-            accent-color: var(--emerald-500);
+            accent-color: var(--red-500);
             margin: 0;
             flex-shrink: 0;
         }
@@ -435,7 +573,7 @@
             align-items: center;
             justify-content: space-between;
             background: var(--bg-field);
-            border: 1px solid #1e293b;
+            border: 1px solid var(--border-subtle);
             border-radius: 16px;
             padding: 14px;
             gap: 10px;
@@ -444,14 +582,14 @@
         .equity-amount {
             font-size: 19px;
             font-weight: 800;
-            color: #ffffff;
+            color: var(--text-primary);
             letter-spacing: -0.02em;
         }
 
-        .pnl-pos { color: var(--emerald-400); font-size: 12px; font-weight: 700; }
-        .pnl-neg { color: var(--rose-400); font-size: 12px; font-weight: 700; }
+        .pnl-pos { color: var(--buy-accent); font-size: 12px; font-weight: 700; }
+        .pnl-neg { color: var(--red-400); font-size: 12px; font-weight: 700; }
 
-        /* Positions & Journal */
+        /* Positions, Journal & Trade History */
         .section-header {
             display: flex;
             align-items: center;
@@ -461,6 +599,7 @@
             color: var(--text-400);
             text-transform: uppercase;
             margin-bottom: 6px;
+            gap: 6px;
         }
 
         .positions-box {
@@ -476,7 +615,7 @@
             align-items: center;
             justify-content: space-between;
             background: var(--bg-field);
-            border: 1px solid #1e293b;
+            border: 1px solid var(--border-subtle);
             border-radius: 12px;
             padding: 9px 11px;
             font-size: 12px;
@@ -489,21 +628,104 @@
             color: var(--text-500);
             background: var(--bg-field);
             border-radius: 12px;
-            border: 1px solid rgba(30, 41, 59, 0.75);
+            border: 1px solid var(--border-subtle);
         }
 
         .journal-box {
             display: flex;
             flex-direction: column;
             gap: 5px;
-            max-height: 120px;
+            max-height: 125px;
             overflow-y: auto;
             font-size: 10.5px;
-            background: rgba(13, 17, 27, 0.85);
-            border: 1px solid rgba(30, 41, 59, 0.85);
+            background: var(--bg-field-muted);
+            border: 1px solid var(--border-subtle);
             border-radius: 12px;
             padding: 10px;
             font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+
+        /* Trade History Log Section */
+        .history-divider {
+            height: 1px;
+            background: var(--border-subtle);
+            margin: 14px 0 12px 0;
+        }
+
+        .history-filter-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            margin-bottom: 8px;
+            flex-wrap: wrap;
+        }
+
+        .filter-group {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .filter-chip {
+            font-size: 10px;
+            font-weight: 700;
+            padding: 4px 9px;
+            border-radius: 999px;
+            background: var(--bg-field);
+            border: 1px solid var(--border-subtle);
+            color: var(--text-400);
+        }
+
+        .filter-chip.active {
+            background: var(--red-soft-bg);
+            border-color: var(--red-soft-border);
+            color: var(--red-400);
+            box-shadow: 0 0 10px var(--red-glow-soft);
+        }
+
+        .clear-history-btn {
+            font-size: 10px;
+            font-weight: 700;
+            padding: 4px 8px;
+            border-radius: 8px;
+            background: transparent;
+            color: var(--text-500);
+            border: 1px solid var(--border-subtle);
+        }
+
+        .history-list {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            max-height: 210px;
+            overflow-y: auto;
+        }
+
+        .history-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            background: var(--bg-field);
+            border: 1px solid var(--border-subtle);
+            border-left: 3px solid var(--red-500);
+            border-radius: 12px;
+            padding: 9px 11px;
+            font-size: 11.5px;
+        }
+
+        .history-item.win {
+            border-left-color: var(--buy-accent);
+        }
+
+        .history-reason-pill {
+            font-size: 9px;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 6px;
+            background: var(--bg-elevated);
+            color: var(--text-300);
         }
 
         /* Chart Upload Area */
@@ -515,8 +737,8 @@
             width: 100%;
             padding: 13px 14px;
             border-radius: 13px;
-            border: 1px dashed #334155;
-            background: rgba(13, 17, 27, 0.65);
+            border: 1px dashed var(--border-input);
+            background: var(--bg-field-muted);
             color: var(--text-300);
             font-size: 12px;
             font-weight: 600;
@@ -528,13 +750,14 @@
             max-height: 160px;
             object-fit: cover;
             border-radius: 12px;
-            border: 1px solid rgba(16, 185, 129, 0.35);
+            border: 1px solid var(--red-soft-border);
+            box-shadow: 0 0 14px var(--red-glow-soft);
             display: block;
         }
 
         .ai-output-box {
             background: var(--bg-field);
-            border: 1px solid #1e293b;
+            border: 1px solid var(--border-subtle);
             border-radius: 16px;
             padding: 14px;
             font-size: 12px;
@@ -571,9 +794,9 @@
             box-shadow: 0 8px 20px rgba(79, 70, 229, 0.45);
         }
 
-        .fab-green {
-            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-            box-shadow: 0 8px 20px rgba(16, 185, 129, 0.38);
+        .fab-luminous {
+            background: linear-gradient(135deg, #ff1744 0%, #ff4d6d 100%);
+            box-shadow: 0 6px 22px var(--red-glow-strong);
         }
 
         .fab-online-dot {
@@ -583,7 +806,8 @@
             width: 11px;
             height: 11px;
             border-radius: 999px;
-            background: var(--emerald-500);
+            background: var(--red-500);
+            box-shadow: 0 0 8px var(--red-glow-strong);
             border: 2px solid var(--bg-body);
         }
 
@@ -603,13 +827,13 @@
             background: var(--bg-pill);
             backdrop-filter: blur(20px);
             -webkit-backdrop-filter: blur(20px);
-            border: 1px solid rgba(30, 41, 59, 0.95);
+            border: 1px solid var(--border-slate);
             border-radius: 999px;
             padding: 6px 10px;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
+            box-shadow: var(--shadow-nav);
             position: relative;
         }
 
@@ -629,17 +853,18 @@
         }
 
         .nav-active-pill {
-            background: linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.04) 100%);
-            border: 1px solid rgba(255, 255, 255, 0.16);
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
-            color: #ffffff;
+            background: var(--nav-active-bg);
+            border: 1px solid var(--nav-active-border);
+            box-shadow: 0 4px 14px var(--red-glow-soft);
+            color: var(--text-primary);
             font-weight: 700;
         }
 
         .nav-indicator {
             width: 14px;
             height: 2px;
-            background: var(--indigo-400);
+            background: var(--red-500);
+            box-shadow: 0 0 8px var(--red-glow-strong);
             border-radius: 999px;
             margin-top: 2px;
         }
@@ -649,12 +874,12 @@
             top: -14px;
         }
 
-        .orange-orb-btn {
+        .luminous-orb-btn {
             width: 52px;
             height: 52px;
             border-radius: 999px;
-            background: linear-gradient(135deg, #ffb703 0%, #fb8500 50%, #e85d04 100%);
-            box-shadow: 0 0 24px rgba(251, 133, 0, 0.55), inset 0 2px 4px rgba(255, 255, 255, 0.4);
+            background: linear-gradient(135deg, #ff5470 0%, #ff1744 52%, #c9002b 100%);
+            box-shadow: 0 0 26px var(--red-glow-strong), inset 0 2px 4px rgba(255, 255, 255, 0.42);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -666,7 +891,7 @@
             position: fixed;
             inset: 0;
             z-index: 50;
-            background: rgba(0, 0, 0, 0.78);
+            background: var(--bg-modal-backdrop);
             backdrop-filter: blur(6px);
             -webkit-backdrop-filter: blur(6px);
             display: flex;
@@ -680,27 +905,27 @@
         }
 
         .drawer-sheet {
-            background: #131826;
-            border: 1px solid rgba(99, 102, 241, 0.35);
+            background: var(--bg-surface-solid);
+            border: 1px solid var(--red-soft-border);
             border-radius: 26px;
             width: 100%;
             max-width: 440px;
             padding: 18px;
-            box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6);
+            box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
             display: flex;
             flex-direction: column;
             max-height: 78vh;
         }
 
         .support-dialog {
-            background: #131826;
-            border: 1px solid #1e293b;
+            background: var(--bg-surface-solid);
+            border: 1px solid var(--border-slate);
             border-radius: 26px;
             width: 100%;
             max-width: 360px;
             padding: 22px;
             text-align: center;
-            box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6);
+            box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
         }
 
         .chat-list {
@@ -716,7 +941,7 @@
 
         .bubble-ai {
             background: var(--bg-field);
-            border: 1px solid #1e293b;
+            border: 1px solid var(--border-subtle);
             border-radius: 16px;
             border-top-left-radius: 4px;
             padding: 11px 12px;
@@ -726,8 +951,8 @@
         }
 
         .bubble-user {
-            background: rgba(79, 70, 229, 0.32);
-            border: 1px solid rgba(99, 102, 241, 0.45);
+            background: linear-gradient(135deg, rgba(255, 23, 68, 0.88), rgba(230, 0, 50, 0.92));
+            border: 1px solid var(--red-soft-border);
             border-radius: 16px;
             border-top-right-radius: 4px;
             padding: 11px 12px;
@@ -740,18 +965,29 @@
             display: flex;
             gap: 8px;
             padding-top: 10px;
-            border-top: 1px solid #1e293b;
+            border-top: 1px solid var(--border-subtle);
         }
 
         .chat-input {
             flex: 1;
             background: var(--bg-field);
-            border: 1px solid #334155;
+            border: 1px solid var(--border-input);
             border-radius: 12px;
             padding: 10px 12px;
-            color: #ffffff;
+            color: var(--text-primary);
             font-size: 12px;
             outline: none;
+        }
+
+        .icon-circle-close {
+            width: 34px;
+            height: 34px;
+            border-radius: 999px;
+            background: var(--bg-elevated);
+            color: var(--text-400);
+            display: flex;
+            align-items: center;
+            justify-content: center;
         }
 
         /* Toast */
@@ -761,12 +997,12 @@
             left: 50%;
             transform: translateX(-50%);
             z-index: 60;
-            background: #161d2e;
-            border: 1px solid rgba(16, 185, 129, 0.45);
-            color: #ffffff;
+            background: var(--bg-toast);
+            border: 1px solid var(--red-soft-border);
+            color: var(--text-primary);
             padding: 9px 15px;
             border-radius: 999px;
-            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35), 0 0 18px var(--red-glow-soft);
             display: flex;
             align-items: center;
             gap: 8px;
@@ -782,46 +1018,51 @@
         }
 
         /* Text utility colors for dynamic JS logs */
-        .text-emerald-400 { color: var(--emerald-400); }
-        .text-emerald-300 { color: var(--emerald-300); }
-        .text-rose-400 { color: var(--rose-400); }
-        .text-rose-300 { color: var(--rose-300); }
+        .text-luminous { color: var(--red-400); }
+        .text-luminous-soft { color: var(--red-300); }
+        .text-buy { color: var(--buy-accent); }
         .text-amber-400 { color: var(--amber-400); }
         .text-slate-300 { color: var(--text-300); }
         .text-slate-400 { color: var(--text-400); }
-        .text-white { color: #ffffff; }
+        .text-primary { color: var(--text-primary); }
     </style>
 </head>
 <body>
     <div class="ambient-bg"></div>
 
     <main class="app-main">
-        <!-- TOP BRAND / PRO UNLOCKED HEADER -->
+        <!-- TOP BRAND / LIGHT-DARK SWITCH / BRIDGE HEADER -->
         <div class="top-header">
             <div class="brand-left">
                 <div class="brand-icon">
                     <span data-icon="zap" data-size="17" data-fill="currentColor"></span>
                 </div>
-                <div>
+                <div style="min-width:0;">
                     <div class="brand-row">
                         <span class="brand-title">PipTraderAI</span>
-                        <span class="elite-tag">ELITE UNLOCKED</span>
+                        <span class="elite-tag">ELITE</span>
                     </div>
-                    <p class="brand-sub">Universal MT5 Bridge &amp; HFT Scalper</p>
+                    <p class="brand-sub">MT5 Bridge &amp; HFT Scalper</p>
                 </div>
             </div>
-            <div id="top-bridge-badge" class="bridge-badge">
-                <span id="top-bridge-dot" class="dot dot-amber"></span>
-                <span id="top-bridge-label">MT5 Offline</span>
+            <div class="top-actions">
+                <button onclick="toggleThemeMode()" id="theme-toggle-btn" class="theme-toggle-btn" aria-label="Toggle Light and Dark Mode">
+                    <span id="theme-toggle-icon" class="theme-icon" data-icon="sun" data-size="14"></span>
+                    <span id="theme-toggle-label">Light</span>
+                </button>
+                <div id="top-bridge-badge" class="bridge-badge">
+                    <span id="top-bridge-dot" class="dot dot-amber"></span>
+                    <span id="top-bridge-label">Offline</span>
+                </div>
             </div>
         </div>
 
         <!-- VIEW 1: AI LOCKED SCREEN -->
         <div id="view-ai-locked" class="hidden card" style="text-align:center; padding:24px;">
             <div style="display:flex; justify-content:center; margin:8px 0 18px 0;">
-                <div style="position:relative; width:64px; height:64px; border-radius:18px; background:#102a2e; border:1px solid rgba(16,185,129,0.25); display:flex; align-items:center; justify-content:center; color:#10b981;">
+                <div style="position:relative; width:64px; height:64px; border-radius:18px; background:var(--red-soft-bg); border:1px solid var(--red-soft-border); box-shadow:0 0 18px var(--red-glow-soft); display:flex; align-items:center; justify-content:center; color:var(--red-400);">
                     <span data-icon="lock" data-size="28"></span>
-                    <div style="position:absolute; bottom:-5px; right:-5px; width:24px; height:24px; border-radius:999px; background:#f59e0b; border:2px solid #131826; display:flex; align-items:center; justify-content:center; color:#131826;">
+                    <div style="position:absolute; bottom:-5px; right:-5px; width:24px; height:24px; border-radius:999px; background:var(--amber-500); border:2px solid var(--bg-surface-solid); display:flex; align-items:center; justify-content:center; color:#ffffff;">
                         <span data-icon="sparkles" data-size="13"></span>
                     </div>
                 </div>
@@ -830,20 +1071,20 @@
             <p style="font-size:13px; line-height:1.55; color:var(--text-400); margin:0 0 20px 0;">
                 Access Gemini deep multi-timeframe price action analysis and automated MT5 execution.
             </p>
-            <button onclick="unlockNow()" class="emerald-cta" style="width:100%; padding:13px;">
+            <button onclick="unlockNow()" class="luminous-cta" style="width:100%; padding:13px;">
                 <span data-icon="zap" data-size="16" data-fill="currentColor"></span>
                 <span>Open Unlocked Engine</span>
             </button>
         </div>
 
         <!-- VIEW 2: UNLOCKED AI TRADING ENGINE (AI Tab) -->
-        <div id="view-ai-unlocked" class="hidden card card-emerald">
+        <div id="view-ai-unlocked" class="hidden card card-luminous">
             <div class="row-between" style="margin-bottom:14px;">
                 <div class="row-center">
-                    <span class="dot dot-emerald animate-pulse"></span>
-                    <span style="font-size:11px; font-weight:800; letter-spacing:0.06em; color:var(--emerald-400); text-transform:uppercase;">GEMINI ENGINE ACTIVE</span>
+                    <span class="dot dot-luminous animate-pulse"></span>
+                    <span style="font-size:11px; font-weight:800; letter-spacing:0.06em; color:var(--red-400); text-transform:uppercase;">GEMINI ENGINE ACTIVE</span>
                 </div>
-                <span class="pill pill-emerald">PRO ACCESS</span>
+                <span class="pill pill-luminous">PRO ACCESS</span>
             </div>
 
             <h2 style="font-size:18px; font-weight:700; margin:0 0 4px 0;">Institutional Chart Analyzer</h2>
@@ -872,14 +1113,14 @@
                 </div>
 
                 <label class="upload-dropzone">
-                    <span data-icon="image-plus" data-size="17" style="color:var(--emerald-400);"></span>
+                    <span data-icon="image-plus" data-size="17" style="color:var(--red-400);"></span>
                     <span id="chart-file-label">Attach Chart Screenshot (Optional)</span>
                     <input type="file" id="chart-upload" accept="image/*" class="hidden" onchange="handleChartSelect(event)">
                 </label>
 
                 <img id="chart-preview" class="hidden chart-preview-img" alt="Chart screenshot preview">
 
-                <button onclick="runAIAnalysis()" id="analyze-btn" class="emerald-cta" style="width:100%; padding:12px;">
+                <button onclick="runAIAnalysis()" id="analyze-btn" class="luminous-cta" style="width:100%; padding:12px;">
                     <span data-icon="sparkles" data-size="16" data-fill="currentColor"></span>
                     <span>Generate Institutional Setup</span>
                 </button>
@@ -898,7 +1139,7 @@
             <div class="card">
                 <div class="row-between" style="margin-bottom:12px;">
                     <div class="row-center">
-                        <div style="width:30px; height:30px; border-radius:9px; background:rgba(99,102,241,0.16); border:1px solid rgba(99,102,241,0.34); display:flex; align-items:center; justify-content:center; color:var(--indigo-400);">
+                        <div style="width:30px; height:30px; border-radius:9px; background:var(--red-soft-bg); border:1px solid var(--red-soft-border); box-shadow:0 0 12px var(--red-glow-soft); display:flex; align-items:center; justify-content:center; color:var(--red-400);">
                             <span data-icon="server" data-size="15"></span>
                         </div>
                         <div>
@@ -907,7 +1148,7 @@
                         </div>
                     </div>
                     <div class="row-center" style="gap:5px;">
-                        <span id="mt5-ping-pill" class="hidden pill pill-emerald pill-mono">11ms</span>
+                        <span id="mt5-ping-pill" class="hidden pill pill-luminous pill-mono">11ms</span>
                         <span id="mt5-conn-badge" class="pill pill-amber">DISCONNECTED</span>
                     </div>
                 </div>
@@ -933,7 +1174,7 @@
 
                         <div class="field-box">
                             <label class="field-label" for="mt5-acc-type">Account</label>
-                            <select id="mt5-acc-type" class="field-select" style="color:var(--emerald-400); font-weight:700;">
+                            <select id="mt5-acc-type" class="field-select" style="color:var(--red-400); font-weight:700;">
                                 <option value="Real">Real / Live</option>
                                 <option value="Demo">Demo</option>
                             </select>
@@ -965,7 +1206,7 @@
                         <input type="checkbox" id="auto-run-on-connect" checked>
                         <span>Auto-Run Scalper on Connect</span>
                     </label>
-                    <button onclick="toggleMT5Connection()" id="mt5-connect-btn" class="emerald-cta" style="flex-shrink:0;">
+                    <button onclick="toggleMT5Connection()" id="mt5-connect-btn" class="luminous-cta" style="flex-shrink:0;">
                         <span data-icon="plug-zap" data-size="15"></span>
                         <span>Connect MT5</span>
                     </button>
@@ -981,7 +1222,7 @@
                     </div>
                     <div class="row-center" style="gap:6px;">
                         <span class="field-mono" style="font-size:10px; color:var(--text-400);">Magic: #77910</span>
-                        <span class="pill pill-emerald">M1 / M5</span>
+                        <span class="pill pill-luminous">M1 / M5</span>
                     </div>
                 </div>
 
@@ -990,7 +1231,7 @@
                     <div>
                         <div style="font-size:10px; color:var(--text-400); display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
                             <span>MT5 Account Equity</span>
-                            <span id="ea-broker-tag" style="font-size:9.5px; color:var(--indigo-400); font-weight:600;">(Ready to Sync)</span>
+                            <span id="ea-broker-tag" style="font-size:9.5px; color:var(--red-400); font-weight:600;">(Ready to Sync)</span>
                         </div>
                         <div style="display:flex; align-items:baseline; gap:8px; margin-top:3px;">
                             <span id="ea-balance" class="equity-amount">$10,000.00</span>
@@ -998,7 +1239,7 @@
                         </div>
                     </div>
                     <button onclick="toggleScalpingEA()" id="ea-toggle-btn" class="slate-btn">
-                        <span data-icon="play" data-size="14" data-fill="currentColor" style="color:var(--emerald-400);"></span>
+                        <span data-icon="play" data-size="14" data-fill="currentColor" style="color:var(--red-400);"></span>
                         <span>Run EA</span>
                     </button>
                 </div>
@@ -1023,7 +1264,7 @@
                     </div>
                     <div class="field-box">
                         <label class="field-label">TP / SL Pips</label>
-                        <div style="font-size:12px; font-weight:800; color:var(--emerald-400); padding-top:2px;">
+                        <div style="font-size:12px; font-weight:800; color:var(--red-400); padding-top:2px;">
                             12 / 6 <span style="font-size:9px; color:var(--text-500);">ECN</span>
                         </div>
                     </div>
@@ -1040,16 +1281,16 @@
                 <div style="margin-bottom:12px;">
                     <div class="section-header">
                         <span>Live MT5 Tickets (<span id="open-pos-count">0</span>)</span>
-                        <span style="color:rgba(52, 211, 153, 0.85);">Trailing SL Active</span>
+                        <span style="color:var(--red-400);">Trailing SL Active</span>
                     </div>
                     <div id="open-positions-list" class="positions-box">
                         <div class="empty-box">
-                            Click <strong class="text-emerald-400">Connect MT5</strong> above to auto-start scalping on your broker.
+                            Click <strong class="text-luminous">Connect MT5</strong> above to auto-start scalping on your broker.
                         </div>
                     </div>
                 </div>
 
-                <!-- Execution Journal -->
+                <!-- Live MT5 Terminal Execution Journal -->
                 <div>
                     <div class="section-header">
                         <span>MT5 Terminal Execution Journal</span>
@@ -1059,19 +1300,46 @@
                         <div style="color:var(--text-500); font-size:10px;">[SYS] PipTraderAI MT5 Bridge initialized. Ready for broker login.</div>
                     </div>
                 </div>
+
+                <!-- Trade History Log (Below Execution Journal) -->
+                <div class="history-divider"></div>
+                <div>
+                    <div class="section-header">
+                        <span class="row-center" style="gap:5px;">
+                            <span data-icon="history" data-size="13" style="color:var(--red-400);"></span>
+                            <span>Trade History Log</span>
+                        </span>
+                        <span id="history-net-pnl" class="pill pill-luminous pill-mono">Net: +$0.00</span>
+                    </div>
+
+                    <div class="history-filter-row">
+                        <div class="filter-group">
+                            <button onclick="setHistoryFilter('all')" id="hist-filter-all" class="filter-chip active">All (0)</button>
+                            <button onclick="setHistoryFilter('win')" id="hist-filter-win" class="filter-chip">Wins (0)</button>
+                            <button onclick="setHistoryFilter('loss')" id="hist-filter-loss" class="filter-chip">Losses (0)</button>
+                        </div>
+                        <button onclick="clearTradeHistory()" class="clear-history-btn">Clear</button>
+                    </div>
+
+                    <div id="trade-history-list" class="history-list">
+                        <div class="empty-box">
+                            No closed trades yet. Completed MT5 scalp executions will be logged here with ticket, lot size, close reason, and realized P&amp;L.
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
         <!-- VIEW 4: OTHER TABS (Home, Plan) -->
         <div id="view-other-tab" class="hidden card" style="text-align:center; padding:24px;">
-            <div style="width:56px; height:56px; border-radius:16px; background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.32); display:flex; align-items:center; justify-content:center; margin:0 auto 14px auto; color:var(--emerald-400);">
+            <div style="width:56px; height:56px; border-radius:16px; background:var(--red-soft-bg); border:1px solid var(--red-soft-border); box-shadow:0 0 18px var(--red-glow-soft); display:flex; align-items:center; justify-content:center; margin:0 auto 14px auto; color:var(--red-400);">
                 <span id="other-tab-icon" data-icon="home" data-size="26"></span>
             </div>
             <h2 id="other-tab-title" style="font-size:19px; font-weight:700; margin:0 0 8px 0;">Dashboard Overview</h2>
             <p id="other-tab-desc" style="font-size:13px; line-height:1.55; color:var(--text-400); margin:0 0 20px 0;">
                 All Pro &amp; Elite features are unlocked. Connect any MT5 broker for automated high-frequency scalping.
             </p>
-            <button onclick="switchTab('auto')" class="emerald-cta" style="padding:12px 22px;">
+            <button onclick="switchTab('auto')" class="luminous-cta" style="padding:12px 22px;">
                 <span>Go to MT5 Auto Scalper</span>
                 <span data-icon="arrow-right" data-size="16"></span>
             </button>
@@ -1084,7 +1352,7 @@
             <span data-icon="sparkles" data-size="20"></span>
             <span class="fab-online-dot"></span>
         </button>
-        <button onclick="toggleSupportModal()" aria-label="Customer Support" class="fab-btn fab-green">
+        <button onclick="toggleSupportModal()" aria-label="Customer Support" class="fab-btn fab-luminous">
             <span data-icon="headphones" data-size="20"></span>
         </button>
     </div>
@@ -1098,19 +1366,19 @@
             </button>
 
             <button onclick="switchTab('auto')" id="nav-auto" class="nav-btn nav-active-pill">
-                <span data-icon="zap" data-size="17" style="color:var(--emerald-400);"></span>
+                <span data-icon="zap" data-size="17" style="color:var(--red-400);"></span>
                 <span>Auto MT5</span>
                 <span class="nav-indicator"></span>
             </button>
 
             <div class="orb-wrap">
-                <button onclick="triggerQuickChartUpload()" aria-label="Upload Chart" class="orange-orb-btn">
+                <button onclick="triggerQuickChartUpload()" aria-label="Upload Chart" class="luminous-orb-btn">
                     <span data-icon="upload" data-size="21"></span>
                 </button>
             </div>
 
             <button onclick="switchTab('plan')" id="nav-plan" class="nav-btn">
-                <span data-icon="shield-check" data-size="17" style="color:var(--emerald-400);"></span>
+                <span data-icon="shield-check" data-size="17" style="color:var(--red-400);"></span>
                 <span>Elite</span>
             </button>
 
@@ -1124,20 +1392,20 @@
     <!-- AI ASSISTANT DRAWER -->
     <div id="assistant-drawer" class="hidden modal-backdrop" onclick="if(event.target===this) toggleAssistantDrawer()">
         <div class="drawer-sheet">
-            <div class="row-between" style="padding-bottom:12px; border-bottom:1px solid #1e293b;">
+            <div class="row-between" style="padding-bottom:12px; border-bottom:1px solid var(--border-subtle);">
                 <div class="row-center">
-                    <div class="fab-purple" style="width:34px; height:34px; border-radius:999px; display:flex; align-items:center; justify-content:center; color:#fff;">
+                    <div class="fab-luminous" style="width:34px; height:34px; border-radius:999px; display:flex; align-items:center; justify-content:center; color:#fff;">
                         <span data-icon="sparkles" data-size="16"></span>
                     </div>
                     <div>
                         <div style="font-size:14px; font-weight:700;">PipTrader AI Copilot</div>
-                        <div style="font-size:10px; color:var(--emerald-400); display:flex; align-items:center; gap:5px;">
-                            <span class="dot dot-emerald" style="width:6px; height:6px;"></span>
+                        <div style="font-size:10px; color:var(--red-400); display:flex; align-items:center; gap:5px;">
+                            <span class="dot dot-luminous" style="width:6px; height:6px;"></span>
                             <span>Online • MT5 Bridge Synced</span>
                         </div>
                     </div>
                 </div>
-                <button onclick="toggleAssistantDrawer()" style="width:34px; height:34px; border-radius:999px; background:#1e293b; color:var(--text-400); display:flex; align-items:center; justify-content:center;">
+                <button onclick="toggleAssistantDrawer()" class="icon-circle-close" aria-label="Close Assistant">
                     <span data-icon="x" data-size="16"></span>
                 </button>
             </div>
@@ -1150,7 +1418,7 @@
 
             <form onsubmit="sendAssistantMessage(event)" class="chat-form">
                 <input type="text" id="chat-input" placeholder="Ask about MT5 settings or strategy..." class="chat-input">
-                <button type="submit" class="fab-purple" style="width:42px; height:40px; border-radius:12px; color:#fff; display:flex; align-items:center; justify-content:center;">
+                <button type="submit" class="fab-luminous" style="width:42px; height:40px; border-radius:12px; color:#fff; display:flex; align-items:center; justify-content:center;">
                     <span data-icon="send" data-size="16"></span>
                 </button>
             </form>
@@ -1160,7 +1428,7 @@
     <!-- SUPPORT MODAL -->
     <div id="support-modal" class="hidden modal-backdrop center" onclick="if(event.target===this) toggleSupportModal()">
         <div class="support-dialog">
-            <div class="fab-green" style="width:48px; height:48px; border-radius:999px; display:flex; align-items:center; justify-content:center; margin:0 auto 12px auto; color:#fff;">
+            <div class="fab-luminous" style="width:48px; height:48px; border-radius:999px; display:flex; align-items:center; justify-content:center; margin:0 auto 12px auto; color:#fff;">
                 <span data-icon="headphones" data-size="22"></span>
             </div>
             <h3 style="font-size:17px; font-weight:700; margin:0 0 6px 0;">24/7 MT5 Bridge Support</h3>
@@ -1170,11 +1438,11 @@
             <div class="field-box stack-sm" style="text-align:left; margin-bottom:14px; font-size:12px; padding:12px;">
                 <div class="row-between">
                     <span style="color:var(--text-400);">WhatsApp Desk:</span>
-                    <span style="color:var(--emerald-400); font-weight:600;">+254 700 123 456</span>
+                    <span style="color:var(--red-400); font-weight:700;">+254 700 123 456</span>
                 </div>
                 <div class="row-between">
                     <span style="color:var(--text-400);">MT5 Bridge Status:</span>
-                    <span style="color:var(--emerald-400); font-weight:600;">All Brokers Operational</span>
+                    <span style="color:var(--red-400); font-weight:700;">All Brokers Operational</span>
                 </div>
             </div>
             <button onclick="toggleSupportModal()" class="slate-btn" style="width:100%;">Close</button>
@@ -1183,12 +1451,12 @@
 
     <!-- CUSTOM TOAST -->
     <div id="toast-box" class="hidden toast-box">
-        <span data-icon="check-circle" data-size="16" style="color:var(--emerald-400);"></span>
+        <span data-icon="check-circle" data-size="16" style="color:var(--red-400);"></span>
         <span id="toast-text" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Notification</span>
     </div>
 
     <script>
-        // Self-contained inline Lucide SVG icon registry (zero CDN failures)
+        // Self-contained inline Lucide SVG icon registry
         const ICONS = {
             'zap': '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>',
             'lock': '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path>',
@@ -1208,7 +1476,10 @@
             'send': '<path d="m22 2-7 20-4-9-9-4Z"></path><path d="M22 2 11 13"></path>',
             'x': '<path d="M18 6 6 18"></path><path d="m6 6 12 12"></path>',
             'arrow-right': '<path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path>',
-            'check-circle': '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline>'
+            'check-circle': '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline>',
+            'sun': '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>',
+            'moon': '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>',
+            'history': '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l4 2"></path>'
         };
 
         function svgIcon(name, size = 16, fill = 'none') {
@@ -1223,6 +1494,37 @@
                 const fill = el.getAttribute('data-fill') || 'none';
                 el.innerHTML = svgIcon(name, size, fill);
             });
+        }
+
+        // --- LIGHT / DARK MODE ---
+        let currentTheme = 'dark';
+
+        function applyTheme(theme, notifyToast = false) {
+            currentTheme = theme === 'light' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', currentTheme);
+            try { localStorage.setItem('piptrader_theme', currentTheme); } catch (_) {}
+
+            const iconEl = document.getElementById('theme-toggle-icon');
+            const labelEl = document.getElementById('theme-toggle-label');
+            if (currentTheme === 'light') {
+                iconEl.setAttribute('data-icon', 'moon');
+                labelEl.textContent = 'Dark';
+            } else {
+                iconEl.setAttribute('data-icon', 'sun');
+                labelEl.textContent = 'Light';
+            }
+            iconEl.innerHTML = svgIcon(iconEl.getAttribute('data-icon'), 14);
+
+            if (window.AndroidAiBridge && window.AndroidAiBridge.setThemeMode) {
+                window.AndroidAiBridge.setThemeMode(currentTheme === 'light');
+            }
+            if (notifyToast) {
+                showToast(currentTheme === 'light' ? 'Switched to Light Mode' : 'Switched to Dark Mode');
+            }
+        }
+
+        function toggleThemeMode() {
+            applyTheme(currentTheme === 'dark' ? 'light' : 'dark', true);
         }
 
         // State
@@ -1420,19 +1722,19 @@
                     connectedLogin = login;
 
                     btn.disabled = false;
-                    btn.className = 'rose-cta';
+                    btn.className = 'stop-cta';
                     btn.innerHTML = `${svgIcon('unplug', 15)}<span>Disconnect</span>`;
 
                     badge.textContent = `CONNECTED • ${accType.toUpperCase()}`;
-                    badge.className = 'pill pill-emerald';
+                    badge.className = 'pill pill-luminous';
 
                     pingPill.classList.remove('hidden');
-                    topDot.className = 'dot dot-emerald animate-pulse';
-                    topLabel.textContent = `${connectedBroker} (${login})`;
-                    topLabel.className = 'text-emerald-400';
+                    topDot.className = 'dot dot-luminous animate-pulse';
+                    topLabel.textContent = `${connectedBroker}`;
+                    topLabel.className = 'text-luminous';
                     brokerTag.textContent = `(${connectedBroker} #${login})`;
 
-                    logJournal(`MT5 Bridge Connected: ${server} | Account #${login} (${accType})`, 'text-emerald-400');
+                    logJournal(`MT5 Bridge Connected: ${server} | Account #${login} (${accType})`, 'text-luminous');
                     showToast(`Connected to ${connectedBroker} MT5!`);
 
                     pingInterval = setInterval(() => {
@@ -1448,7 +1750,7 @@
                 clearInterval(pingInterval);
                 if (eaRunning) stopScalpingEA();
 
-                btn.className = 'emerald-cta';
+                btn.className = 'luminous-cta';
                 btn.innerHTML = `${svgIcon('plug-zap', 15)}<span>Connect MT5</span>`;
 
                 badge.textContent = 'DISCONNECTED';
@@ -1456,7 +1758,7 @@
 
                 pingPill.classList.add('hidden');
                 topDot.className = 'dot dot-amber';
-                topLabel.textContent = 'MT5 Offline';
+                topLabel.textContent = 'Offline';
                 topLabel.className = 'text-slate-400';
                 brokerTag.textContent = '(Disconnected)';
 
@@ -1465,7 +1767,7 @@
             }
         }
 
-        // --- SCALPING EA ENGINE ---
+        // --- SCALPING EA ENGINE & TRADE HISTORY LOG ---
         let eaRunning = false;
         let eaInterval = null;
         let eaTickInterval = null;
@@ -1474,6 +1776,8 @@
         let totalClosedTrades = 0;
         let winningTrades = 0;
         let openPositions = [];
+        let tradeHistory = [];
+        let historyFilter = 'all';
 
         const basePrices = {
             'XAUUSD': 2642.50,
@@ -1484,6 +1788,96 @@
             'BTCUSD': 94200.0,
             'V75': 418920.45
         };
+
+        function loadSavedTradeHistory() {
+            try {
+                const raw = localStorage.getItem('piptrader_trade_history');
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed)) {
+                        tradeHistory = parsed.slice(0, 60);
+                    }
+                }
+            } catch (_) {}
+            renderTradeHistory();
+        }
+
+        function saveTradeHistory() {
+            try {
+                localStorage.setItem('piptrader_trade_history', JSON.stringify(tradeHistory.slice(0, 60)));
+            } catch (_) {}
+        }
+
+        function setHistoryFilter(filter) {
+            historyFilter = filter;
+            ['all', 'win', 'loss'].forEach(f => {
+                const btn = document.getElementById(`hist-filter-${f}`);
+                if (btn) btn.classList.toggle('active', f === filter);
+            });
+            renderTradeHistory();
+        }
+
+        function clearTradeHistory() {
+            if (tradeHistory.length === 0) return;
+            tradeHistory = [];
+            saveTradeHistory();
+            renderTradeHistory();
+            showToast('Trade history cleared');
+        }
+
+        function renderTradeHistory() {
+            const listEl = document.getElementById('trade-history-list');
+            const netEl = document.getElementById('history-net-pnl');
+
+            const wins = tradeHistory.filter(t => t.pnl >= 0);
+            const losses = tradeHistory.filter(t => t.pnl < 0);
+            const netTotal = tradeHistory.reduce((sum, t) => sum + t.pnl, 0);
+
+            document.getElementById('hist-filter-all').textContent = `All (${tradeHistory.length})`;
+            document.getElementById('hist-filter-win').textContent = `Wins (${wins.length})`;
+            document.getElementById('hist-filter-loss').textContent = `Losses (${losses.length})`;
+
+            netEl.textContent = `Net: ${netTotal >= 0 ? '+' : ''}$${netTotal.toFixed(2)}`;
+            netEl.className = netTotal >= 0 ? 'pill pill-buy pill-mono' : 'pill pill-luminous pill-mono';
+
+            const filtered = historyFilter === 'win'
+                ? wins
+                : historyFilter === 'loss'
+                    ? losses
+                    : tradeHistory;
+
+            if (filtered.length === 0) {
+                const msg = tradeHistory.length === 0
+                    ? 'No closed trades yet. Completed MT5 scalp executions will be logged here with ticket, lot size, close reason, and realized P&amp;L.'
+                    : `No ${historyFilter === 'win' ? 'winning' : 'losing'} trades in history yet.`;
+                listEl.innerHTML = `<div class="empty-box">${msg}</div>`;
+                return;
+            }
+
+            listEl.innerHTML = filtered.map(item => {
+                const isWin = item.pnl >= 0;
+                const sideBg = item.side === 'BUY' ? 'var(--buy-soft-bg)' : 'var(--red-soft-bg)';
+                const sideColor = item.side === 'BUY' ? 'var(--buy-accent)' : 'var(--red-400)';
+                const pnlColor = isWin ? 'var(--buy-accent)' : 'var(--red-400)';
+                return `
+                    <div class="history-item ${isWin ? 'win' : ''}">
+                        <div style="min-width:0;">
+                            <div class="row-center" style="gap:6px; flex-wrap:wrap;">
+                                <span style="font-weight:800; color:var(--text-primary);">${escapeHtml(item.pair)}</span>
+                                <span style="font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:6px; background:${sideBg}; color:${sideColor};">${escapeHtml(item.side)} ${escapeHtml(item.lot)}</span>
+                                <span class="history-reason-pill">${escapeHtml(item.reason)}</span>
+                            </div>
+                            <div class="field-mono" style="font-size:9.5px; color:var(--text-400); margin-top:3px;">
+                                #${escapeHtml(item.ticket)} @ ${escapeHtml(item.entry)} • ${escapeHtml(item.broker)} • ${escapeHtml(item.closedAt)}
+                            </div>
+                        </div>
+                        <div class="field-mono" style="font-weight:800; font-size:12px; color:${pnlColor}; flex-shrink:0;">
+                            ${isWin ? '+' : ''}$${Number(item.pnl).toFixed(2)}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
 
         function toggleScalpingEA() {
             if (eaRunning) stopScalpingEA();
@@ -1497,17 +1891,16 @@
                 return;
             }
             eaRunning = true;
-            document.getElementById('ea-status-dot').className = 'dot dot-emerald animate-pulse';
+            document.getElementById('ea-status-dot').className = 'dot dot-luminous animate-pulse';
             const statusText = document.getElementById('ea-status-text');
-            statusText.style.color = 'var(--emerald-400)';
+            statusText.style.color = 'var(--red-400)';
             statusText.textContent = 'AUTO-SCALPING LIVE ON MT5';
 
             const btn = document.getElementById('ea-toggle-btn');
-            btn.className = 'rose-cta';
-            btn.style.padding = '10px 14px';
+            btn.className = 'stop-cta';
             btn.innerHTML = `${svgIcon('square', 13, 'currentColor')}<span>Stop EA</span>`;
 
-            logJournal(`Scalping EA Started on ${connectedBroker} (${document.getElementById('ea-pair').value} M1/M5)`, 'text-emerald-400');
+            logJournal(`Scalping EA Started on ${connectedBroker} (${document.getElementById('ea-pair').value} M1/M5)`, 'text-luminous');
             showToast(`Scalping EA Auto-Running on ${connectedBroker}`);
 
             openScalpPosition(Math.random() > 0.45 ? 'BUY' : 'SELL', true);
@@ -1527,7 +1920,7 @@
 
             const btn = document.getElementById('ea-toggle-btn');
             btn.className = 'slate-btn';
-            btn.innerHTML = `<span style="color:var(--emerald-400);">${svgIcon('play', 14, 'currentColor')}</span><span>Run EA</span>`;
+            btn.innerHTML = `<span style="color:var(--red-400);">${svgIcon('play', 14, 'currentColor')}</span><span>Run EA</span>`;
             clearInterval(eaInterval);
             logJournal('Scalping EA Paused by user.', 'text-slate-400');
         }
@@ -1544,8 +1937,8 @@
             const entry = +(basePrices[pair] + jitter).toFixed(decimals);
             const ticket = Math.floor(5100000 + Math.random() * 4800000);
 
-            openPositions.unshift({ id: 'MT5-' + ticket, ticket, pair, side, lot, entry, pnl: 0 });
-            logJournal(`#${ticket} ${side} ${lot} ${pair} @ ${entry} -> ${connectedServer}`, side === 'BUY' ? 'text-emerald-300' : 'text-rose-300');
+            openPositions.unshift({ id: 'MT5-' + ticket, ticket, pair, side, lot, entry, pnl: 0, broker: connectedBroker || 'MT5' });
+            logJournal(`#${ticket} ${side} ${lot} ${pair} @ ${entry} -> ${connectedServer}`, side === 'BUY' ? 'text-buy' : 'text-luminous-soft');
             renderPositions();
             startPriceTicker();
         }
@@ -1580,8 +1973,24 @@
             totalClosedTrades++;
             if (closed.pnl >= 0) winningTrades++;
 
+            const closedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            tradeHistory.unshift({
+                ticket: closed.ticket,
+                pair: closed.pair,
+                side: closed.side,
+                lot: closed.lot,
+                entry: closed.entry,
+                pnl: closed.pnl,
+                reason: reason,
+                broker: closed.broker || connectedBroker || 'MT5',
+                closedAt: closedAt
+            });
+            if (tradeHistory.length > 60) tradeHistory.pop();
+            saveTradeHistory();
+            renderTradeHistory();
+
             const pnlStr = `${closed.pnl >= 0 ? '+' : ''}$${closed.pnl.toFixed(2)}`;
-            logJournal(`Closed #${closed.ticket} (${closed.pair} ${closed.side}) [${reason}] ${pnlStr}`, closed.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400');
+            logJournal(`Closed #${closed.ticket} (${closed.pair} ${closed.side}) [${reason}] ${pnlStr}`, closed.pnl >= 0 ? 'text-buy' : 'text-luminous');
             updateEquityDisplay();
             renderPositions();
         }
@@ -1610,21 +2019,26 @@
                 listEl.innerHTML = `<div class="empty-box">${mt5Connected ? 'Scanning M1/M5 order flow for next scalp...' : 'Connect MT5 above to start automated scalping.'}</div>`;
                 return;
             }
-            listEl.innerHTML = openPositions.map(pos => `
-                <div class="position-item">
-                    <div>
-                        <div class="row-center" style="gap:6px;">
-                            <span style="font-weight:700; color:#fff;">${escapeHtml(pos.pair)}</span>
-                            <span style="font-size:10px; font-weight:700; padding:2px 6px; border-radius:6px; background:${pos.side === 'BUY' ? 'rgba(16,185,129,0.2)' : 'rgba(244,63,94,0.2)'}; color:${pos.side === 'BUY' ? '#34d399' : '#fb7185'};">${escapeHtml(pos.side)} ${pos.lot}</span>
+            listEl.innerHTML = openPositions.map(pos => {
+                const sideBg = pos.side === 'BUY' ? 'var(--buy-soft-bg)' : 'var(--red-soft-bg)';
+                const sideColor = pos.side === 'BUY' ? 'var(--buy-accent)' : 'var(--red-400)';
+                const pnlColor = pos.pnl >= 0 ? 'var(--buy-accent)' : 'var(--red-400)';
+                return `
+                    <div class="position-item">
+                        <div>
+                            <div class="row-center" style="gap:6px;">
+                                <span style="font-weight:700; color:var(--text-primary);">${escapeHtml(pos.pair)}</span>
+                                <span style="font-size:10px; font-weight:700; padding:2px 6px; border-radius:6px; background:${sideBg}; color:${sideColor};">${escapeHtml(pos.side)} ${pos.lot}</span>
+                            </div>
+                            <div class="field-mono" style="font-size:10px; color:var(--text-400); margin-top:2px;">#${pos.ticket} @ ${pos.entry}</div>
                         </div>
-                        <div class="field-mono" style="font-size:10px; color:var(--text-400); margin-top:2px;">#${pos.ticket} @ ${pos.entry}</div>
+                        <div class="row-center" style="gap:8px;">
+                            <span class="field-mono" style="font-weight:700; color:${pnlColor};">${pos.pnl >= 0 ? '+' : ''}$${pos.pnl.toFixed(2)}</span>
+                            <button onclick="closePositionById('${pos.id}')" style="padding:5px 9px; border-radius:8px; background:var(--bg-elevated); color:var(--text-300); font-size:10px; font-weight:700;">Close</button>
+                        </div>
                     </div>
-                    <div class="row-center" style="gap:8px;">
-                        <span class="field-mono" style="font-weight:700; color:${pos.pnl >= 0 ? '#34d399' : '#fb7185'};">${pos.pnl >= 0 ? '+' : ''}$${pos.pnl.toFixed(2)}</span>
-                        <button onclick="closePositionById('${pos.id}')" style="padding:5px 9px; border-radius:8px; background:#1e293b; color:var(--text-300); font-size:10px; font-weight:700;">Close</button>
-                    </div>
-                </div>
-            `).join('');
+                `;
+            }).join('');
         }
 
         // Chart Upload & AI Analysis
@@ -1656,15 +2070,15 @@
 
             btn.disabled = true;
             btn.innerHTML = `<span class="animate-pulse">Analyzing Liquidity &amp; Order Blocks...</span>`;
-            resultBox.innerHTML = `<div style="text-align:center; padding:24px 8px; color:var(--emerald-400);" class="animate-pulse">Scanning ${escapeHtml(pair)} (${escapeHtml(tf)}) institutional structure...</div>`;
+            resultBox.innerHTML = `<div style="text-align:center; padding:24px 8px; color:var(--red-400);" class="animate-pulse">Scanning ${escapeHtml(pair)} (${escapeHtml(tf)}) institutional structure...</div>`;
 
             try {
                 const reply = await callAndroidAiChart(pair, tf, uploadedChartBase64);
-                resultBox.innerHTML = formatSafeMarkdown(reply, 'text-emerald-400');
+                resultBox.innerHTML = formatSafeMarkdown(reply, 'text-luminous');
             } catch (error) {
                 resultBox.innerHTML = '';
                 const errDiv = document.createElement('div');
-                errDiv.className = 'text-rose-400';
+                errDiv.className = 'text-luminous';
                 errDiv.textContent = error.message || 'Connection error while reaching AI engine. Please try again.';
                 resultBox.appendChild(errDiv);
             } finally {
@@ -1704,10 +2118,10 @@
                 const reply = await callAndroidAiChat(msg);
                 loadingBubble.className = 'bubble-ai';
                 loadingBubble.style.color = 'var(--text-300)';
-                loadingBubble.innerHTML = formatSafeMarkdown(reply, 'text-white');
+                loadingBubble.innerHTML = formatSafeMarkdown(reply, 'text-primary');
             } catch (err) {
                 loadingBubble.className = 'bubble-ai';
-                loadingBubble.style.color = 'var(--rose-400)';
+                loadingBubble.style.color = 'var(--red-400)';
                 loadingBubble.textContent = err.message || 'Error connecting to assistant.';
             }
             container.scrollTop = container.scrollHeight;
@@ -1717,8 +2131,12 @@
             document.getElementById('support-modal').classList.toggle('hidden');
         }
 
-        // Initialize immediately
+        // Initialize theme, icons, history, and default tab
         renderIcons();
+        let savedTheme = 'dark';
+        try { savedTheme = localStorage.getItem('piptrader_theme') || 'dark'; } catch (_) {}
+        applyTheme(savedTheme, false);
+        loadSavedTradeHistory();
         switchTab('auto');
     </script>
 </body>

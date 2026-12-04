@@ -27,8 +27,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
@@ -41,12 +45,14 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 private const val WEB_TAG = "PipTraderWebHost"
+private val LightCanvas = ComposeColor(0xFFF4F6FB)
 
 class MainActivity : ComponentActivity() {
 
     private val aiRepository = AiBridgeRepository()
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
     private var webViewRef: WebView? = null
+    private var isLightTheme by mutableStateOf(false)
 
     private val photoPickerLauncher = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -62,11 +68,8 @@ class MainActivity : ComponentActivity() {
         // STEP 1: Configure Firebase App Check with launch intent before UI or AI calls.
         configureAppCheck(this, intent)
 
-        // STEP 2: Full-bleed dark edge-to-edge system bars.
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
-        )
+        // STEP 2: Full-bleed dark edge-to-edge system bars by default.
+        applySystemBars(light = false)
 
         val bundledHtml = assets.open("index.html").bufferedReader().use { it.readText() }
 
@@ -74,6 +77,7 @@ class MainActivity : ComponentActivity() {
             PipTraderTheme {
                 PipTraderWebHostScreen(
                     htmlContent = bundledHtml,
+                    isLightTheme = isLightTheme,
                     onWebViewReady = { webViewRef = it },
                     onShowPhotoPicker = { callback ->
                         pendingFileCallback?.onReceiveValue(null)
@@ -86,6 +90,20 @@ class MainActivity : ComponentActivity() {
                     onBackPress = { handleBackNavigation() }
                 )
             }
+        }
+    }
+
+    private fun applySystemBars(light: Boolean) {
+        if (light) {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+            )
+        } else {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+            )
         }
     }
 
@@ -114,6 +132,17 @@ class MainActivity : ComponentActivity() {
     }
 
     inner class AndroidAiJsBridge {
+        @JavascriptInterface
+        fun setThemeMode(light: Boolean) {
+            runOnUiThread {
+                isLightTheme = light
+                applySystemBars(light)
+                webViewRef?.setBackgroundColor(
+                    Color.parseColor(if (light) "#F4F6FB" else "#0A0D14")
+                )
+            }
+        }
+
         @JavascriptInterface
         fun requestChartAnalysis(requestId: String, pair: String, timeframe: String, imageBase64: String) {
             lifecycleScope.launch(Dispatchers.IO) {
@@ -174,6 +203,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PipTraderWebHostScreen(
     htmlContent: String,
+    isLightTheme: Boolean,
     onWebViewReady: (WebView) -> Unit,
     onShowPhotoPicker: (ValueCallback<Array<Uri>>) -> Unit,
     jsBridge: MainActivity.AndroidAiJsBridge,
@@ -188,7 +218,7 @@ private fun PipTraderWebHostScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(VoidNavy)
+            .background(if (isLightTheme) LightCanvas else VoidNavy)
             .systemBarsPadding()
             .imePadding()
     ) {
