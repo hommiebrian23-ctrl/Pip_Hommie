@@ -1,0 +1,6 @@
+{
+  "name": "PipTraderAI",
+  "description": "Institutional MT5 bridge client, risk sizing engine, historical backtester, and Gemini chart analyzer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

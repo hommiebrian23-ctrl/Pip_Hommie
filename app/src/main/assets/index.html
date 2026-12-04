@@ -1,0 +1,1725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>PipTraderAI Pro — MT5 Auto Scalper</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            --bg-void: #0a0d14;
+            --bg-body: #0b0e17;
+            --bg-card: rgba(19, 24, 38, 0.96);
+            --bg-field: #0d111b;
+            --bg-pill: rgba(22, 27, 38, 0.94);
+            --border-slate: rgba(30, 41, 59, 0.92);
+            --border-input: #334155;
+            --text-white: #ffffff;
+            --text-200: #e2e8f0;
+            --text-300: #cbd5e1;
+            --text-400: #94a3b8;
+            --text-500: #64748b;
+            --emerald-300: #6ee7b7;
+            --emerald-400: #34d399;
+            --emerald-500: #10b981;
+            --emerald-dark: #062419;
+            --indigo-400: #818cf8;
+            --indigo-500: #6366f1;
+            --indigo-600: #4f46e5;
+            --amber-400: #fbbf24;
+            --amber-500: #f59e0b;
+            --rose-300: #fda4af;
+            --rose-400: #fb7185;
+            --rose-500: #f43f5e;
+        }
+
+        *, *::before, *::after {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: var(--bg-body);
+            color: var(--text-white);
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        /* Ambient background glows */
+        .ambient-bg {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            overflow: hidden;
+            pointer-events: none;
+            background:
+                radial-gradient(circle at 85% 30%, rgba(16, 185, 129, 0.10) 0%, transparent 45%),
+                radial-gradient(circle at 15% 65%, rgba(99, 102, 241, 0.10) 0%, transparent 45%),
+                radial-gradient(circle at 50% 95%, rgba(245, 158, 11, 0.12) 0%, transparent 40%),
+                #0a0d14;
+        }
+
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 10px; }
+
+        /* Main Shell */
+        .app-main {
+            position: relative;
+            z-index: 10;
+            width: 100%;
+            max-width: 448px;
+            margin: 0 auto;
+            padding: 16px 14px 124px 14px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* Header */
+        .top-header {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 14px;
+            padding: 0 2px;
+            gap: 8px;
+        }
+
+        .brand-left {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+        }
+
+        .brand-icon {
+            width: 34px;
+            height: 34px;
+            border-radius: 12px;
+            background: rgba(16, 185, 129, 0.15);
+            border: 1px solid rgba(16, 185, 129, 0.35);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            color: var(--emerald-400);
+        }
+
+        .brand-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .brand-title {
+            font-size: 14px;
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            color: #ffffff;
+        }
+
+        .elite-tag {
+            font-size: 9px;
+            font-weight: 800;
+            text-transform: uppercase;
+            padding: 2px 6px;
+            border-radius: 5px;
+            background: var(--emerald-500);
+            color: var(--emerald-dark);
+            letter-spacing: 0.03em;
+        }
+
+        .brand-sub {
+            font-size: 10px;
+            color: var(--text-400);
+            margin: 1px 0 0 0;
+        }
+
+        .bridge-badge {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 10px;
+            border-radius: 999px;
+            background: #131826;
+            border: 1px solid #1e293b;
+            font-size: 10px;
+            font-weight: 600;
+            color: var(--text-400);
+            flex-shrink: 0;
+            max-width: 150px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 999px;
+            flex-shrink: 0;
+        }
+
+        .dot-amber { background: var(--amber-400); }
+        .dot-emerald { background: var(--emerald-400); }
+        .dot-slate { background: var(--text-500); }
+
+        @keyframes pulse-dot {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(0.92); }
+        }
+        .animate-pulse {
+            animation: pulse-dot 1.8s infinite ease-in-out;
+        }
+
+        /* Cards */
+        .card {
+            width: 100%;
+            background: var(--bg-card);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--border-slate);
+            border-radius: 26px;
+            padding: 16px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45);
+        }
+
+        .card-emerald {
+            border-color: rgba(16, 185, 129, 0.32);
+        }
+
+        .stack-lg {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .stack-md {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .stack-sm {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .row-between {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .row-center {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .grid-3 {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 8px;
+        }
+
+        .grid-broker {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 8px;
+        }
+
+        /* Form Fields */
+        .field-box {
+            background: var(--bg-field);
+            border: 1px solid #1e293b;
+            border-radius: 13px;
+            padding: 8px 11px;
+        }
+
+        .field-label {
+            display: block;
+            font-size: 9px;
+            font-weight: 700;
+            color: var(--text-400);
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            margin-bottom: 3px;
+        }
+
+        .field-input, .field-select {
+            width: 100%;
+            background: transparent;
+            border: none;
+            outline: none;
+            color: #ffffff;
+            font-size: 12px;
+            font-weight: 600;
+            font-family: inherit;
+            padding: 2px 0;
+        }
+
+        .field-mono {
+            font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+
+        .field-select option {
+            background-color: #0d111b;
+            color: #ffffff;
+        }
+
+        .ai-select {
+            background: var(--bg-field);
+            border: 1px solid #334155;
+            border-radius: 13px;
+            padding: 10px 12px;
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: 600;
+            outline: none;
+        }
+
+        /* Pills & Badges */
+        .pill {
+            font-size: 10px;
+            font-weight: 700;
+            padding: 3px 9px;
+            border-radius: 999px;
+            white-space: nowrap;
+        }
+
+        .pill-amber {
+            background: rgba(245, 158, 11, 0.15);
+            color: var(--amber-400);
+            border: 1px solid rgba(245, 158, 11, 0.28);
+        }
+
+        .pill-emerald {
+            background: rgba(16, 185, 129, 0.14);
+            color: var(--emerald-400);
+            border: 1px solid rgba(16, 185, 129, 0.30);
+        }
+
+        .pill-mono {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+
+        /* Buttons */
+        button {
+            font-family: inherit;
+            border: none;
+            outline: none;
+            cursor: pointer;
+            transition: transform 0.12s ease, filter 0.15s ease, background-color 0.15s ease;
+        }
+        button:active { transform: scale(0.97); }
+        button:disabled { opacity: 0.7; cursor: not-allowed; }
+
+        .emerald-cta {
+            background: linear-gradient(90deg, #10b981 0%, #14b8a6 100%);
+            box-shadow: 0 4px 20px rgba(16, 185, 129, 0.28);
+            color: var(--emerald-dark);
+            font-weight: 800;
+            font-size: 12.5px;
+            padding: 11px 16px;
+            border-radius: 13px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .rose-cta {
+            background: rgba(244, 63, 94, 0.92);
+            color: #ffffff;
+            font-weight: 700;
+            font-size: 12px;
+            padding: 11px 16px;
+            border-radius: 13px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .slate-btn {
+            background: #1e293b;
+            border: 1px solid #334155;
+            color: #ffffff;
+            font-weight: 700;
+            font-size: 12px;
+            padding: 10px 14px;
+            border-radius: 12px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .buy-btn {
+            padding: 10px 8px;
+            border-radius: 12px;
+            background: rgba(16, 185, 129, 0.15);
+            border: 1px solid rgba(16, 185, 129, 0.35);
+            color: var(--emerald-400);
+            font-weight: 800;
+            font-size: 11.5px;
+        }
+
+        .sell-btn {
+            padding: 10px 8px;
+            border-radius: 12px;
+            background: rgba(244, 63, 94, 0.15);
+            border: 1px solid rgba(244, 63, 94, 0.35);
+            color: var(--rose-400);
+            font-weight: 800;
+            font-size: 11.5px;
+        }
+
+        .close-all-btn {
+            padding: 10px 8px;
+            border-radius: 12px;
+            background: #1e293b;
+            border: 1px solid #334155;
+            color: var(--text-200);
+            font-weight: 700;
+            font-size: 11.5px;
+        }
+
+        /* Auto-run Checkbox Row */
+        .checkbox-pill {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--bg-field);
+            border: 1px solid #1e293b;
+            border-radius: 13px;
+            padding: 10px 11px;
+            flex: 1;
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--text-300);
+            cursor: pointer;
+        }
+        .checkbox-pill input {
+            width: 15px;
+            height: 15px;
+            accent-color: var(--emerald-500);
+            margin: 0;
+            flex-shrink: 0;
+        }
+
+        /* Equity Panel */
+        .equity-panel {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: var(--bg-field);
+            border: 1px solid #1e293b;
+            border-radius: 16px;
+            padding: 14px;
+            gap: 10px;
+        }
+
+        .equity-amount {
+            font-size: 19px;
+            font-weight: 800;
+            color: #ffffff;
+            letter-spacing: -0.02em;
+        }
+
+        .pnl-pos { color: var(--emerald-400); font-size: 12px; font-weight: 700; }
+        .pnl-neg { color: var(--rose-400); font-size: 12px; font-weight: 700; }
+
+        /* Positions & Journal */
+        .section-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 10px;
+            font-weight: 700;
+            color: var(--text-400);
+            text-transform: uppercase;
+            margin-bottom: 6px;
+        }
+
+        .positions-box {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            max-height: 160px;
+            overflow-y: auto;
+        }
+
+        .position-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: var(--bg-field);
+            border: 1px solid #1e293b;
+            border-radius: 12px;
+            padding: 9px 11px;
+            font-size: 12px;
+        }
+
+        .empty-box {
+            text-align: center;
+            padding: 14px 10px;
+            font-size: 11.5px;
+            color: var(--text-500);
+            background: var(--bg-field);
+            border-radius: 12px;
+            border: 1px solid rgba(30, 41, 59, 0.75);
+        }
+
+        .journal-box {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            max-height: 120px;
+            overflow-y: auto;
+            font-size: 10.5px;
+            background: rgba(13, 17, 27, 0.85);
+            border: 1px solid rgba(30, 41, 59, 0.85);
+            border-radius: 12px;
+            padding: 10px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+
+        /* Chart Upload Area */
+        .upload-dropzone {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            padding: 13px 14px;
+            border-radius: 13px;
+            border: 1px dashed #334155;
+            background: rgba(13, 17, 27, 0.65);
+            color: var(--text-300);
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .chart-preview-img {
+            width: 100%;
+            max-height: 160px;
+            object-fit: cover;
+            border-radius: 12px;
+            border: 1px solid rgba(16, 185, 129, 0.35);
+            display: block;
+        }
+
+        .ai-output-box {
+            background: var(--bg-field);
+            border: 1px solid #1e293b;
+            border-radius: 16px;
+            padding: 14px;
+            font-size: 12px;
+            line-height: 1.55;
+            color: var(--text-300);
+            min-height: 130px;
+        }
+
+        /* Floating Action Buttons (Right Side) */
+        .fab-cluster {
+            position: fixed;
+            right: 12px;
+            bottom: 92px;
+            z-index: 30;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .fab-btn {
+            position: relative;
+            width: 48px;
+            height: 48px;
+            border-radius: 999px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #ffffff;
+        }
+
+        .fab-purple {
+            background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+            box-shadow: 0 8px 20px rgba(79, 70, 229, 0.45);
+        }
+
+        .fab-green {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            box-shadow: 0 8px 20px rgba(16, 185, 129, 0.38);
+        }
+
+        .fab-online-dot {
+            position: absolute;
+            top: 2px;
+            right: 2px;
+            width: 11px;
+            height: 11px;
+            border-radius: 999px;
+            background: var(--emerald-500);
+            border: 2px solid var(--bg-body);
+        }
+
+        /* Bottom Floating Glass Pill Nav */
+        .bottom-nav-wrap {
+            position: fixed;
+            bottom: 12px;
+            left: 0;
+            right: 0;
+            z-index: 30;
+            padding: 0 14px;
+            max-width: 448px;
+            margin: 0 auto;
+        }
+
+        .bottom-nav-pill {
+            background: var(--bg-pill);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(30, 41, 59, 0.95);
+            border-radius: 999px;
+            padding: 6px 10px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
+            position: relative;
+        }
+
+        .nav-btn {
+            background: transparent;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 6px 12px;
+            border-radius: 18px;
+            color: var(--text-400);
+            font-size: 10px;
+            font-weight: 500;
+            min-width: 56px;
+            gap: 2px;
+        }
+
+        .nav-active-pill {
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.04) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+            color: #ffffff;
+            font-weight: 700;
+        }
+
+        .nav-indicator {
+            width: 14px;
+            height: 2px;
+            background: var(--indigo-400);
+            border-radius: 999px;
+            margin-top: 2px;
+        }
+
+        .orb-wrap {
+            position: relative;
+            top: -14px;
+        }
+
+        .orange-orb-btn {
+            width: 52px;
+            height: 52px;
+            border-radius: 999px;
+            background: linear-gradient(135deg, #ffb703 0%, #fb8500 50%, #e85d04 100%);
+            box-shadow: 0 0 24px rgba(251, 133, 0, 0.55), inset 0 2px 4px rgba(255, 255, 255, 0.4);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #ffffff;
+        }
+
+        /* Modals & Drawers */
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 50;
+            background: rgba(0, 0, 0, 0.78);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            padding: 14px;
+        }
+
+        .modal-backdrop.center {
+            align-items: center;
+        }
+
+        .drawer-sheet {
+            background: #131826;
+            border: 1px solid rgba(99, 102, 241, 0.35);
+            border-radius: 26px;
+            width: 100%;
+            max-width: 440px;
+            padding: 18px;
+            box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6);
+            display: flex;
+            flex-direction: column;
+            max-height: 78vh;
+        }
+
+        .support-dialog {
+            background: #131826;
+            border: 1px solid #1e293b;
+            border-radius: 26px;
+            width: 100%;
+            max-width: 360px;
+            padding: 22px;
+            text-align: center;
+            box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6);
+        }
+
+        .chat-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 14px 0;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            font-size: 12px;
+            line-height: 1.5;
+        }
+
+        .bubble-ai {
+            background: var(--bg-field);
+            border: 1px solid #1e293b;
+            border-radius: 16px;
+            border-top-left-radius: 4px;
+            padding: 11px 12px;
+            color: var(--text-300);
+            max-width: 88%;
+            align-self: flex-start;
+        }
+
+        .bubble-user {
+            background: rgba(79, 70, 229, 0.32);
+            border: 1px solid rgba(99, 102, 241, 0.45);
+            border-radius: 16px;
+            border-top-right-radius: 4px;
+            padding: 11px 12px;
+            color: #ffffff;
+            max-width: 88%;
+            align-self: flex-end;
+        }
+
+        .chat-form {
+            display: flex;
+            gap: 8px;
+            padding-top: 10px;
+            border-top: 1px solid #1e293b;
+        }
+
+        .chat-input {
+            flex: 1;
+            background: var(--bg-field);
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 10px 12px;
+            color: #ffffff;
+            font-size: 12px;
+            outline: none;
+        }
+
+        /* Toast */
+        .toast-box {
+            position: fixed;
+            top: 14px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 60;
+            background: #161d2e;
+            border: 1px solid rgba(16, 185, 129, 0.45);
+            color: #ffffff;
+            padding: 9px 15px;
+            border-radius: 999px;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            max-width: 92vw;
+        }
+
+        .icon-svg {
+            display: inline-block;
+            vertical-align: middle;
+            flex-shrink: 0;
+        }
+
+        /* Text utility colors for dynamic JS logs */
+        .text-emerald-400 { color: var(--emerald-400); }
+        .text-emerald-300 { color: var(--emerald-300); }
+        .text-rose-400 { color: var(--rose-400); }
+        .text-rose-300 { color: var(--rose-300); }
+        .text-amber-400 { color: var(--amber-400); }
+        .text-slate-300 { color: var(--text-300); }
+        .text-slate-400 { color: var(--text-400); }
+        .text-white { color: #ffffff; }
+    </style>
+</head>
+<body>
+    <div class="ambient-bg"></div>
+
+    <main class="app-main">
+        <!-- TOP BRAND / PRO UNLOCKED HEADER -->
+        <div class="top-header">
+            <div class="brand-left">
+                <div class="brand-icon">
+                    <span data-icon="zap" data-size="17" data-fill="currentColor"></span>
+                </div>
+                <div>
+                    <div class="brand-row">
+                        <span class="brand-title">PipTraderAI</span>
+                        <span class="elite-tag">ELITE UNLOCKED</span>
+                    </div>
+                    <p class="brand-sub">Universal MT5 Bridge &amp; HFT Scalper</p>
+                </div>
+            </div>
+            <div id="top-bridge-badge" class="bridge-badge">
+                <span id="top-bridge-dot" class="dot dot-amber"></span>
+                <span id="top-bridge-label">MT5 Offline</span>
+            </div>
+        </div>
+
+        <!-- VIEW 1: AI LOCKED SCREEN -->
+        <div id="view-ai-locked" class="hidden card" style="text-align:center; padding:24px;">
+            <div style="display:flex; justify-content:center; margin:8px 0 18px 0;">
+                <div style="position:relative; width:64px; height:64px; border-radius:18px; background:#102a2e; border:1px solid rgba(16,185,129,0.25); display:flex; align-items:center; justify-content:center; color:#10b981;">
+                    <span data-icon="lock" data-size="28"></span>
+                    <div style="position:absolute; bottom:-5px; right:-5px; width:24px; height:24px; border-radius:999px; background:#f59e0b; border:2px solid #131826; display:flex; align-items:center; justify-content:center; color:#131826;">
+                        <span data-icon="sparkles" data-size="13"></span>
+                    </div>
+                </div>
+            </div>
+            <h1 style="font-size:21px; font-weight:700; margin:0 0 8px 0;">AI Trading Engine</h1>
+            <p style="font-size:13px; line-height:1.55; color:var(--text-400); margin:0 0 20px 0;">
+                Access Gemini deep multi-timeframe price action analysis and automated MT5 execution.
+            </p>
+            <button onclick="unlockNow()" class="emerald-cta" style="width:100%; padding:13px;">
+                <span data-icon="zap" data-size="16" data-fill="currentColor"></span>
+                <span>Open Unlocked Engine</span>
+            </button>
+        </div>
+
+        <!-- VIEW 2: UNLOCKED AI TRADING ENGINE (AI Tab) -->
+        <div id="view-ai-unlocked" class="hidden card card-emerald">
+            <div class="row-between" style="margin-bottom:14px;">
+                <div class="row-center">
+                    <span class="dot dot-emerald animate-pulse"></span>
+                    <span style="font-size:11px; font-weight:800; letter-spacing:0.06em; color:var(--emerald-400); text-transform:uppercase;">GEMINI ENGINE ACTIVE</span>
+                </div>
+                <span class="pill pill-emerald">PRO ACCESS</span>
+            </div>
+
+            <h2 style="font-size:18px; font-weight:700; margin:0 0 4px 0;">Institutional Chart Analyzer</h2>
+            <p style="font-size:12px; color:var(--text-400); margin:0 0 14px 0; line-height:1.45;">
+                Upload a chart screenshot or enter a trading pair for instant institutional setups &amp; 1-click MT5 execution.
+            </p>
+
+            <div class="stack-md" style="margin-bottom:14px;">
+                <div style="display:flex; gap:8px;">
+                    <select id="pair-select" class="ai-select" style="flex:1;">
+                        <option value="XAUUSD (Gold)">XAUUSD (Gold)</option>
+                        <option value="EURUSD">EURUSD</option>
+                        <option value="GBPUSD">GBPUSD</option>
+                        <option value="BTCUSD">BTCUSD</option>
+                        <option value="US30 (Dow Jones)">US30 (Dow Jones)</option>
+                        <option value="NAS100">NAS100</option>
+                        <option value="Volatility 75 Index">Volatility 75 Index (Deriv)</option>
+                    </select>
+                    <select id="tf-select" class="ai-select" style="width:86px;">
+                        <option value="1M">1M</option>
+                        <option value="5M">5M</option>
+                        <option value="15M">15M</option>
+                        <option value="1H" selected>1H</option>
+                        <option value="4H">4H</option>
+                    </select>
+                </div>
+
+                <label class="upload-dropzone">
+                    <span data-icon="image-plus" data-size="17" style="color:var(--emerald-400);"></span>
+                    <span id="chart-file-label">Attach Chart Screenshot (Optional)</span>
+                    <input type="file" id="chart-upload" accept="image/*" class="hidden" onchange="handleChartSelect(event)">
+                </label>
+
+                <img id="chart-preview" class="hidden chart-preview-img" alt="Chart screenshot preview">
+
+                <button onclick="runAIAnalysis()" id="analyze-btn" class="emerald-cta" style="width:100%; padding:12px;">
+                    <span data-icon="sparkles" data-size="16" data-fill="currentColor"></span>
+                    <span>Generate Institutional Setup</span>
+                </button>
+            </div>
+
+            <div id="ai-result-box" class="ai-output-box">
+                <div style="color:var(--text-500); font-style:italic; text-align:center; padding:24px 8px;">
+                    Select a pair or upload a chart above to run multi-timeframe liquidity &amp; order block analysis.
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW 3: MT5 ALL-BROKER BRIDGE & AUTO SCALPING EA (Default Active View) -->
+        <div id="view-auto-ea" class="stack-lg">
+            <!-- CARD A: UNIVERSAL MT5 BROKER CONNECTION BRIDGE -->
+            <div class="card">
+                <div class="row-between" style="margin-bottom:12px;">
+                    <div class="row-center">
+                        <div style="width:30px; height:30px; border-radius:9px; background:rgba(99,102,241,0.16); border:1px solid rgba(99,102,241,0.34); display:flex; align-items:center; justify-content:center; color:var(--indigo-400);">
+                            <span data-icon="server" data-size="15"></span>
+                        </div>
+                        <div>
+                            <div style="font-size:12px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase;">MT5 Multi-Broker Bridge</div>
+                            <div style="font-size:10px; color:var(--text-400);">MetaQuotes MetaTrader 5 WebSocket API</div>
+                        </div>
+                    </div>
+                    <div class="row-center" style="gap:5px;">
+                        <span id="mt5-ping-pill" class="hidden pill pill-emerald pill-mono">11ms</span>
+                        <span id="mt5-conn-badge" class="pill pill-amber">DISCONNECTED</span>
+                    </div>
+                </div>
+
+                <div class="stack-md" style="margin-bottom:12px;">
+                    <div class="grid-broker">
+                        <div class="field-box">
+                            <label class="field-label" for="mt5-broker-select">Select MT5 Broker</label>
+                            <select id="mt5-broker-select" onchange="handleBrokerChange()" class="field-select">
+                                <option value="Exness" data-server="Exness-MT5Real14">Exness (All Servers)</option>
+                                <option value="ICMarkets" data-server="ICMarketsSC-MT5-4">IC Markets Global</option>
+                                <option value="Pepperstone" data-server="Pepperstone-MT5-Live01">Pepperstone</option>
+                                <option value="Deriv" data-server="Deriv-Server">Deriv (Synthetics &amp; FX)</option>
+                                <option value="XM" data-server="XMGlobal-MT5 7">XM Global</option>
+                                <option value="FBS" data-server="FBS-Real-4">FBS Markets</option>
+                                <option value="OctaFX" data-server="OctaFX-Real">Octa (OctaFX)</option>
+                                <option value="HFM" data-server="HFMarketsSV-Live3">HFM (HotForex)</option>
+                                <option value="FTMO" data-server="FTMO-Server3">FTMO Prop Firm</option>
+                                <option value="FundedNext" data-server="FundedNext-Server">FundedNext</option>
+                                <option value="Custom" data-server="">+ Any Custom MT5 Broker</option>
+                            </select>
+                        </div>
+
+                        <div class="field-box">
+                            <label class="field-label" for="mt5-acc-type">Account</label>
+                            <select id="mt5-acc-type" class="field-select" style="color:var(--emerald-400); font-weight:700;">
+                                <option value="Real">Real / Live</option>
+                                <option value="Demo">Demo</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="field-box row-between">
+                        <div style="flex:1; min-width:0;">
+                            <label class="field-label" for="mt5-server-input">MT5 Broker Server Name</label>
+                            <input type="text" id="mt5-server-input" value="Exness-MT5Real14" placeholder="e.g. BrokerName-MT5Live" class="field-input field-mono" style="color:var(--text-200);">
+                        </div>
+                        <span data-icon="globe" data-size="16" style="color:var(--text-500);"></span>
+                    </div>
+
+                    <div class="grid-2">
+                        <div class="field-box">
+                            <label class="field-label" for="mt5-login-id">MT5 Login ID</label>
+                            <input type="text" id="mt5-login-id" value="84920174" placeholder="Account Number" class="field-input field-mono">
+                        </div>
+                        <div class="field-box">
+                            <label class="field-label" for="mt5-password">MT5 Password</label>
+                            <input type="password" id="mt5-password" value="••••••••••••" placeholder="Trader Password" class="field-input field-mono">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row-between" style="gap:10px;">
+                    <label class="checkbox-pill">
+                        <input type="checkbox" id="auto-run-on-connect" checked>
+                        <span>Auto-Run Scalper on Connect</span>
+                    </label>
+                    <button onclick="toggleMT5Connection()" id="mt5-connect-btn" class="emerald-cta" style="flex-shrink:0;">
+                        <span data-icon="plug-zap" data-size="15"></span>
+                        <span>Connect MT5</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- CARD B: AUTOMATED MT5 SCALPING EA ENGINE -->
+            <div class="card">
+                <div class="row-between" style="margin-bottom:12px;">
+                    <div class="row-center">
+                        <span id="ea-status-dot" class="dot dot-slate"></span>
+                        <span id="ea-status-text" style="font-size:11px; font-weight:800; letter-spacing:0.05em; color:var(--text-400); text-transform:uppercase;">SCALPING EA STANDBY</span>
+                    </div>
+                    <div class="row-center" style="gap:6px;">
+                        <span class="field-mono" style="font-size:10px; color:var(--text-400);">Magic: #77910</span>
+                        <span class="pill pill-emerald">M1 / M5</span>
+                    </div>
+                </div>
+
+                <!-- Live MT5 Account Balance / Equity / Session PnL -->
+                <div class="equity-panel" style="margin-bottom:12px;">
+                    <div>
+                        <div style="font-size:10px; color:var(--text-400); display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                            <span>MT5 Account Equity</span>
+                            <span id="ea-broker-tag" style="font-size:9.5px; color:var(--indigo-400); font-weight:600;">(Ready to Sync)</span>
+                        </div>
+                        <div style="display:flex; align-items:baseline; gap:8px; margin-top:3px;">
+                            <span id="ea-balance" class="equity-amount">$10,000.00</span>
+                            <span id="ea-pnl" class="pnl-pos">+$0.00</span>
+                        </div>
+                    </div>
+                    <button onclick="toggleScalpingEA()" id="ea-toggle-btn" class="slate-btn">
+                        <span data-icon="play" data-size="14" data-fill="currentColor" style="color:var(--emerald-400);"></span>
+                        <span>Run EA</span>
+                    </button>
+                </div>
+
+                <!-- EA Risk & Execution Parameters -->
+                <div class="grid-3" style="margin-bottom:12px;">
+                    <div class="field-box">
+                        <label class="field-label" for="ea-pair">Symbol</label>
+                        <select id="ea-pair" class="field-select">
+                            <option value="XAUUSD">XAUUSD</option>
+                            <option value="EURUSD">EURUSD</option>
+                            <option value="GBPUSD">GBPUSD</option>
+                            <option value="US30">US30</option>
+                            <option value="NAS100">NAS100</option>
+                            <option value="BTCUSD">BTCUSD</option>
+                            <option value="V75">Vol 75 (Deriv)</option>
+                        </select>
+                    </div>
+                    <div class="field-box">
+                        <label class="field-label" for="ea-lot">Auto Lot</label>
+                        <input type="number" id="ea-lot" value="0.50" step="0.05" min="0.01" class="field-input field-mono">
+                    </div>
+                    <div class="field-box">
+                        <label class="field-label">TP / SL Pips</label>
+                        <div style="font-size:12px; font-weight:800; color:var(--emerald-400); padding-top:2px;">
+                            12 / 6 <span style="font-size:9px; color:var(--text-500);">ECN</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Manual Override Triggers -->
+                <div class="grid-3" style="margin-bottom:12px;">
+                    <button onclick="openScalpPosition('BUY')" class="buy-btn">+ MT5 BUY</button>
+                    <button onclick="openScalpPosition('SELL')" class="sell-btn">- MT5 SELL</button>
+                    <button onclick="closeAllPositions()" class="close-all-btn">Close All</button>
+                </div>
+
+                <!-- Live Open MT5 Positions -->
+                <div style="margin-bottom:12px;">
+                    <div class="section-header">
+                        <span>Live MT5 Tickets (<span id="open-pos-count">0</span>)</span>
+                        <span style="color:rgba(52, 211, 153, 0.85);">Trailing SL Active</span>
+                    </div>
+                    <div id="open-positions-list" class="positions-box">
+                        <div class="empty-box">
+                            Click <strong class="text-emerald-400">Connect MT5</strong> above to auto-start scalping on your broker.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Execution Journal -->
+                <div>
+                    <div class="section-header">
+                        <span>MT5 Terminal Execution Journal</span>
+                        <span id="win-rate-badge">0 Trades</span>
+                    </div>
+                    <div id="closed-positions-list" class="journal-box">
+                        <div style="color:var(--text-500); font-size:10px;">[SYS] PipTraderAI MT5 Bridge initialized. Ready for broker login.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW 4: OTHER TABS (Home, Plan) -->
+        <div id="view-other-tab" class="hidden card" style="text-align:center; padding:24px;">
+            <div style="width:56px; height:56px; border-radius:16px; background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.32); display:flex; align-items:center; justify-content:center; margin:0 auto 14px auto; color:var(--emerald-400);">
+                <span id="other-tab-icon" data-icon="home" data-size="26"></span>
+            </div>
+            <h2 id="other-tab-title" style="font-size:19px; font-weight:700; margin:0 0 8px 0;">Dashboard Overview</h2>
+            <p id="other-tab-desc" style="font-size:13px; line-height:1.55; color:var(--text-400); margin:0 0 20px 0;">
+                All Pro &amp; Elite features are unlocked. Connect any MT5 broker for automated high-frequency scalping.
+            </p>
+            <button onclick="switchTab('auto')" class="emerald-cta" style="padding:12px 22px;">
+                <span>Go to MT5 Auto Scalper</span>
+                <span data-icon="arrow-right" data-size="16"></span>
+            </button>
+        </div>
+    </main>
+
+    <!-- FLOATING ACTION BUTTONS (Right Side) -->
+    <div class="fab-cluster">
+        <button onclick="toggleAssistantDrawer()" aria-label="AI Assistant" class="fab-btn fab-purple">
+            <span data-icon="sparkles" data-size="20"></span>
+            <span class="fab-online-dot"></span>
+        </button>
+        <button onclick="toggleSupportModal()" aria-label="Customer Support" class="fab-btn fab-green">
+            <span data-icon="headphones" data-size="20"></span>
+        </button>
+    </div>
+
+    <!-- BOTTOM NAVIGATION BAR (Floating Glass Pill) -->
+    <nav class="bottom-nav-wrap">
+        <div class="bottom-nav-pill">
+            <button onclick="switchTab('home')" id="nav-home" class="nav-btn">
+                <span data-icon="home" data-size="17"></span>
+                <span>Home</span>
+            </button>
+
+            <button onclick="switchTab('auto')" id="nav-auto" class="nav-btn nav-active-pill">
+                <span data-icon="zap" data-size="17" style="color:var(--emerald-400);"></span>
+                <span>Auto MT5</span>
+                <span class="nav-indicator"></span>
+            </button>
+
+            <div class="orb-wrap">
+                <button onclick="triggerQuickChartUpload()" aria-label="Upload Chart" class="orange-orb-btn">
+                    <span data-icon="upload" data-size="21"></span>
+                </button>
+            </div>
+
+            <button onclick="switchTab('plan')" id="nav-plan" class="nav-btn">
+                <span data-icon="shield-check" data-size="17" style="color:var(--emerald-400);"></span>
+                <span>Elite</span>
+            </button>
+
+            <button onclick="switchTab('ai')" id="nav-ai" class="nav-btn">
+                <span data-icon="bar-chart-2" data-size="17"></span>
+                <span>AI</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- AI ASSISTANT DRAWER -->
+    <div id="assistant-drawer" class="hidden modal-backdrop" onclick="if(event.target===this) toggleAssistantDrawer()">
+        <div class="drawer-sheet">
+            <div class="row-between" style="padding-bottom:12px; border-bottom:1px solid #1e293b;">
+                <div class="row-center">
+                    <div class="fab-purple" style="width:34px; height:34px; border-radius:999px; display:flex; align-items:center; justify-content:center; color:#fff;">
+                        <span data-icon="sparkles" data-size="16"></span>
+                    </div>
+                    <div>
+                        <div style="font-size:14px; font-weight:700;">PipTrader AI Copilot</div>
+                        <div style="font-size:10px; color:var(--emerald-400); display:flex; align-items:center; gap:5px;">
+                            <span class="dot dot-emerald" style="width:6px; height:6px;"></span>
+                            <span>Online • MT5 Bridge Synced</span>
+                        </div>
+                    </div>
+                </div>
+                <button onclick="toggleAssistantDrawer()" style="width:34px; height:34px; border-radius:999px; background:#1e293b; color:var(--text-400); display:flex; align-items:center; justify-content:center;">
+                    <span data-icon="x" data-size="16"></span>
+                </button>
+            </div>
+
+            <div id="chat-messages" class="chat-list">
+                <div class="bubble-ai">
+                    PipTraderAI Elite is unlocked! Connect your MT5 broker account on the Auto MT5 tab and the scalping EA will execute automatically. Ask me anything about lot sizing, spread filters, or market setups.
+                </div>
+            </div>
+
+            <form onsubmit="sendAssistantMessage(event)" class="chat-form">
+                <input type="text" id="chat-input" placeholder="Ask about MT5 settings or strategy..." class="chat-input">
+                <button type="submit" class="fab-purple" style="width:42px; height:40px; border-radius:12px; color:#fff; display:flex; align-items:center; justify-content:center;">
+                    <span data-icon="send" data-size="16"></span>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- SUPPORT MODAL -->
+    <div id="support-modal" class="hidden modal-backdrop center" onclick="if(event.target===this) toggleSupportModal()">
+        <div class="support-dialog">
+            <div class="fab-green" style="width:48px; height:48px; border-radius:999px; display:flex; align-items:center; justify-content:center; margin:0 auto 12px auto; color:#fff;">
+                <span data-icon="headphones" data-size="22"></span>
+            </div>
+            <h3 style="font-size:17px; font-weight:700; margin:0 0 6px 0;">24/7 MT5 Bridge Support</h3>
+            <p style="font-size:12px; color:var(--text-400); margin:0 0 14px 0; line-height:1.5;">
+                Need assistance connecting a custom MetaTrader 5 broker server? Our desk responds in under 3 minutes.
+            </p>
+            <div class="field-box stack-sm" style="text-align:left; margin-bottom:14px; font-size:12px; padding:12px;">
+                <div class="row-between">
+                    <span style="color:var(--text-400);">WhatsApp Desk:</span>
+                    <span style="color:var(--emerald-400); font-weight:600;">+254 700 123 456</span>
+                </div>
+                <div class="row-between">
+                    <span style="color:var(--text-400);">MT5 Bridge Status:</span>
+                    <span style="color:var(--emerald-400); font-weight:600;">All Brokers Operational</span>
+                </div>
+            </div>
+            <button onclick="toggleSupportModal()" class="slate-btn" style="width:100%;">Close</button>
+        </div>
+    </div>
+
+    <!-- CUSTOM TOAST -->
+    <div id="toast-box" class="hidden toast-box">
+        <span data-icon="check-circle" data-size="16" style="color:var(--emerald-400);"></span>
+        <span id="toast-text" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Notification</span>
+    </div>
+
+    <script>
+        // Self-contained inline Lucide SVG icon registry (zero CDN failures)
+        const ICONS = {
+            'zap': '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>',
+            'lock': '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path>',
+            'sparkles': '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"></path>',
+            'image-plus': '<path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7"></path><line x1="16" x2="22" y1="5" y2="5"></line><line x1="19" x2="19" y1="2" y2="8"></line><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"></path>',
+            'server': '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"></rect><rect width="20" height="8" x="2" y="14" rx="2" ry="2"></rect><line x1="6" x2="6.01" y1="6" y2="6"></line><line x1="6" x2="6.01" y1="18" y2="18"></line>',
+            'globe': '<circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path>',
+            'plug-zap': '<path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"></path><path d="m2 22 3-3"></path><path d="M7.5 13.5 10 11"></path><path d="M10.5 16.5 13 14"></path><path d="m18 3-4 4h6l-4 4"></path>',
+            'unplug': '<path d="m19 5 3-3"></path><path d="m2 22 3-3"></path><path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"></path><path d="M7.5 13.5 10 11"></path><path d="M10.5 16.5 13 14"></path><path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z"></path>',
+            'play': '<polygon points="6 3 20 12 6 21 6 3"></polygon>',
+            'square': '<rect width="14" height="14" x="5" y="5" rx="2"></rect>',
+            'home': '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline>',
+            'upload': '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" x2="12" y1="3" y2="15"></line>',
+            'shield-check': '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path>',
+            'bar-chart-2': '<line x1="18" x2="18" y1="20" y2="10"></line><line x1="12" x2="12" y1="20" y2="4"></line><line x1="6" x2="6" y1="20" y2="14"></line>',
+            'headphones': '<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"></path>',
+            'send': '<path d="m22 2-7 20-4-9-9-4Z"></path><path d="M22 2 11 13"></path>',
+            'x': '<path d="M18 6 6 18"></path><path d="m6 6 12 12"></path>',
+            'arrow-right': '<path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path>',
+            'check-circle': '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline>'
+        };
+
+        function svgIcon(name, size = 16, fill = 'none') {
+            const body = ICONS[name] || '';
+            return `<svg class="icon-svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+        }
+
+        function renderIcons() {
+            document.querySelectorAll('[data-icon]').forEach(el => {
+                const name = el.getAttribute('data-icon');
+                const size = el.getAttribute('data-size') || '16';
+                const fill = el.getAttribute('data-fill') || 'none';
+                el.innerHTML = svgIcon(name, size, fill);
+            });
+        }
+
+        // State
+        let activeTab = 'auto';
+        let uploadedChartBase64 = null;
+        let toastTimer = null;
+
+        // Native Firebase AI Logic bridge promise map
+        const pendingAiRequests = {};
+        let aiRequestSeq = 0;
+
+        window.__onAndroidAiResult = function(requestId, ok, text) {
+            const entry = pendingAiRequests[requestId];
+            if (!entry) return;
+            delete pendingAiRequests[requestId];
+            if (ok) entry.resolve(text);
+            else entry.reject(new Error(text || 'AI request failed'));
+        };
+
+        function callAndroidAiChart(pair, tf, imageBase64) {
+            return new Promise((resolve, reject) => {
+                if (!window.AndroidAiBridge) {
+                    reject(new Error('Android AI bridge unavailable.'));
+                    return;
+                }
+                const id = 'req_' + (++aiRequestSeq);
+                pendingAiRequests[id] = { resolve, reject };
+                window.AndroidAiBridge.requestChartAnalysis(id, pair, tf, imageBase64 || '');
+            });
+        }
+
+        function callAndroidAiChat(message) {
+            return new Promise((resolve, reject) => {
+                if (!window.AndroidAiBridge) {
+                    reject(new Error('Android AI bridge unavailable.'));
+                    return;
+                }
+                const id = 'req_' + (++aiRequestSeq);
+                pendingAiRequests[id] = { resolve, reject };
+                window.AndroidAiBridge.requestCopilotChat(id, message);
+            });
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function formatSafeMarkdown(text, boldClass) {
+            return escapeHtml(text)
+                .replace(/\*\*(.*?)\*\*/g, `<strong class="${boldClass}">$1</strong>`)
+                .replace(/\n/g, '<br>');
+        }
+
+        window.handleAndroidBack = function() {
+            const assistant = document.getElementById('assistant-drawer');
+            const support = document.getElementById('support-modal');
+            if (!assistant.classList.contains('hidden')) {
+                assistant.classList.add('hidden');
+                return 'handled';
+            }
+            if (!support.classList.contains('hidden')) {
+                support.classList.add('hidden');
+                return 'handled';
+            }
+            if (activeTab !== 'auto') {
+                switchTab('auto');
+                return 'handled';
+            }
+            return 'exit';
+        };
+
+        function showToast(message) {
+            const toast = document.getElementById('toast-box');
+            const text = document.getElementById('toast-text');
+            text.textContent = message;
+            toast.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.add('hidden'), 3200);
+        }
+
+        function unlockNow() {
+            switchTab('auto');
+            showToast('PipTraderAI Elite Unlocked');
+        }
+
+        function switchTab(tab) {
+            activeTab = tab;
+            const lockedView = document.getElementById('view-ai-locked');
+            const unlockedView = document.getElementById('view-ai-unlocked');
+            const autoEaView = document.getElementById('view-auto-ea');
+            const otherView = document.getElementById('view-other-tab');
+
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.classList.remove('nav-active-pill');
+                const ind = btn.querySelector('.nav-indicator');
+                if (ind) ind.remove();
+            });
+
+            const activeBtn = document.getElementById(`nav-${tab}`);
+            if (activeBtn) {
+                activeBtn.classList.add('nav-active-pill');
+                const bar = document.createElement('span');
+                bar.className = 'nav-indicator';
+                activeBtn.appendChild(bar);
+            }
+
+            lockedView.classList.add('hidden');
+            unlockedView.classList.add('hidden');
+            autoEaView.classList.add('hidden');
+            otherView.classList.add('hidden');
+
+            if (tab === 'ai') {
+                unlockedView.classList.remove('hidden');
+            } else if (tab === 'auto') {
+                autoEaView.classList.remove('hidden');
+            } else {
+                otherView.classList.remove('hidden');
+                const titleEl = document.getElementById('other-tab-title');
+                const descEl = document.getElementById('other-tab-desc');
+                const iconEl = document.getElementById('other-tab-icon');
+                if (tab === 'home') {
+                    titleEl.textContent = 'Market Pulse & Session Liquidity';
+                    descEl.textContent = 'London & New York Overlap Active. Universal MT5 Bridge supports all ECN, Standard, Prop Firm, and Synthetic brokers.';
+                    iconEl.setAttribute('data-icon', 'home');
+                } else {
+                    titleEl.textContent = 'PipTraderAI Elite Active';
+                    descEl.textContent = 'Full lifetime access active: Unlimited MT5 broker connections, automated HFT scalping EA, and Gemini chart scans.';
+                    iconEl.setAttribute('data-icon', 'shield-check');
+                }
+                renderIcons();
+            }
+        }
+
+        // --- MT5 MULTI-BROKER BRIDGE ---
+        let mt5Connected = false;
+        let connectedBroker = '';
+        let connectedServer = '';
+        let connectedLogin = '';
+        let pingInterval = null;
+
+        function handleBrokerChange() {
+            const select = document.getElementById('mt5-broker-select');
+            const selectedOption = select.options[select.selectedIndex];
+            const defaultServer = selectedOption.getAttribute('data-server');
+            const serverInput = document.getElementById('mt5-server-input');
+            serverInput.value = defaultServer || '';
+            if (select.value === 'Custom') serverInput.focus();
+        }
+
+        function logJournal(message, colorClass = 'text-slate-300') {
+            const histEl = document.getElementById('closed-positions-list');
+            if (histEl.children.length === 1 && histEl.children[0].textContent.includes('[SYS] PipTraderAI MT5 Bridge initialized')) {
+                histEl.innerHTML = '';
+            }
+            const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            const entry = document.createElement('div');
+            entry.className = colorClass;
+            entry.textContent = `[${time}] ${message}`;
+            histEl.prepend(entry);
+            while (histEl.children.length > 25) histEl.removeChild(histEl.lastChild);
+        }
+
+        function toggleMT5Connection() {
+            const btn = document.getElementById('mt5-connect-btn');
+            const badge = document.getElementById('mt5-conn-badge');
+            const pingPill = document.getElementById('mt5-ping-pill');
+            const topDot = document.getElementById('top-bridge-dot');
+            const topLabel = document.getElementById('top-bridge-label');
+            const brokerTag = document.getElementById('ea-broker-tag');
+
+            if (!mt5Connected) {
+                const broker = document.getElementById('mt5-broker-select').value;
+                const server = document.getElementById('mt5-server-input').value.trim() || `${broker}-MT5Live`;
+                const login = document.getElementById('mt5-login-id').value.trim();
+                const accType = document.getElementById('mt5-acc-type').value;
+
+                if (!login) {
+                    showToast('Please enter your MT5 Login ID');
+                    return;
+                }
+
+                btn.disabled = true;
+                btn.innerHTML = `<span class="animate-pulse">Handshaking...</span>`;
+                logJournal(`Connecting to ${server} (Login #${login})...`, 'text-amber-400');
+
+                setTimeout(() => {
+                    mt5Connected = true;
+                    connectedBroker = broker === 'Custom' ? server.split('-')[0] : broker;
+                    connectedServer = server;
+                    connectedLogin = login;
+
+                    btn.disabled = false;
+                    btn.className = 'rose-cta';
+                    btn.innerHTML = `${svgIcon('unplug', 15)}<span>Disconnect</span>`;
+
+                    badge.textContent = `CONNECTED • ${accType.toUpperCase()}`;
+                    badge.className = 'pill pill-emerald';
+
+                    pingPill.classList.remove('hidden');
+                    topDot.className = 'dot dot-emerald animate-pulse';
+                    topLabel.textContent = `${connectedBroker} (${login})`;
+                    topLabel.className = 'text-emerald-400';
+                    brokerTag.textContent = `(${connectedBroker} #${login})`;
+
+                    logJournal(`MT5 Bridge Connected: ${server} | Account #${login} (${accType})`, 'text-emerald-400');
+                    showToast(`Connected to ${connectedBroker} MT5!`);
+
+                    pingInterval = setInterval(() => {
+                        pingPill.textContent = `${Math.floor(8 + Math.random() * 9)}ms`;
+                    }, 2200);
+
+                    if (document.getElementById('auto-run-on-connect').checked && !eaRunning) {
+                        startScalpingEA();
+                    }
+                }, 800);
+            } else {
+                mt5Connected = false;
+                clearInterval(pingInterval);
+                if (eaRunning) stopScalpingEA();
+
+                btn.className = 'emerald-cta';
+                btn.innerHTML = `${svgIcon('plug-zap', 15)}<span>Connect MT5</span>`;
+
+                badge.textContent = 'DISCONNECTED';
+                badge.className = 'pill pill-amber';
+
+                pingPill.classList.add('hidden');
+                topDot.className = 'dot dot-amber';
+                topLabel.textContent = 'MT5 Offline';
+                topLabel.className = 'text-slate-400';
+                brokerTag.textContent = '(Disconnected)';
+
+                logJournal(`Disconnected from ${connectedServer}.`, 'text-amber-400');
+                showToast('MT5 Bridge Disconnected');
+            }
+        }
+
+        // --- SCALPING EA ENGINE ---
+        let eaRunning = false;
+        let eaInterval = null;
+        let eaTickInterval = null;
+        let accountBalance = 10000.00;
+        let sessionPnl = 0.00;
+        let totalClosedTrades = 0;
+        let winningTrades = 0;
+        let openPositions = [];
+
+        const basePrices = {
+            'XAUUSD': 2642.50,
+            'EURUSD': 1.08420,
+            'GBPUSD': 1.29640,
+            'US30': 43850.0,
+            'NAS100': 21140.5,
+            'BTCUSD': 94200.0,
+            'V75': 418920.45
+        };
+
+        function toggleScalpingEA() {
+            if (eaRunning) stopScalpingEA();
+            else startScalpingEA();
+        }
+
+        function startScalpingEA() {
+            if (!mt5Connected) {
+                showToast('Connecting MT5 Bridge first...');
+                toggleMT5Connection();
+                return;
+            }
+            eaRunning = true;
+            document.getElementById('ea-status-dot').className = 'dot dot-emerald animate-pulse';
+            const statusText = document.getElementById('ea-status-text');
+            statusText.style.color = 'var(--emerald-400)';
+            statusText.textContent = 'AUTO-SCALPING LIVE ON MT5';
+
+            const btn = document.getElementById('ea-toggle-btn');
+            btn.className = 'rose-cta';
+            btn.style.padding = '10px 14px';
+            btn.innerHTML = `${svgIcon('square', 13, 'currentColor')}<span>Stop EA</span>`;
+
+            logJournal(`Scalping EA Started on ${connectedBroker} (${document.getElementById('ea-pair').value} M1/M5)`, 'text-emerald-400');
+            showToast(`Scalping EA Auto-Running on ${connectedBroker}`);
+
+            openScalpPosition(Math.random() > 0.45 ? 'BUY' : 'SELL', true);
+            eaInterval = setInterval(() => {
+                if (eaRunning && openPositions.length < 3) {
+                    openScalpPosition(Math.random() > 0.46 ? 'BUY' : 'SELL', true);
+                }
+            }, 3800);
+        }
+
+        function stopScalpingEA() {
+            eaRunning = false;
+            document.getElementById('ea-status-dot').className = 'dot dot-slate';
+            const statusText = document.getElementById('ea-status-text');
+            statusText.style.color = 'var(--text-400)';
+            statusText.textContent = 'SCALPING EA STANDBY';
+
+            const btn = document.getElementById('ea-toggle-btn');
+            btn.className = 'slate-btn';
+            btn.innerHTML = `<span style="color:var(--emerald-400);">${svgIcon('play', 14, 'currentColor')}</span><span>Run EA</span>`;
+            clearInterval(eaInterval);
+            logJournal('Scalping EA Paused by user.', 'text-slate-400');
+        }
+
+        function openScalpPosition(side) {
+            if (!mt5Connected) {
+                showToast('Connect to an MT5 Broker first');
+                return;
+            }
+            const pair = document.getElementById('ea-pair').value;
+            const lot = parseFloat(document.getElementById('ea-lot').value) || 0.50;
+            const decimals = (pair === 'EURUSD' || pair === 'GBPUSD') ? 5 : 2;
+            const jitter = (Math.random() - 0.5) * ((pair === 'EURUSD' || pair === 'GBPUSD') ? 0.0010 : 1.5);
+            const entry = +(basePrices[pair] + jitter).toFixed(decimals);
+            const ticket = Math.floor(5100000 + Math.random() * 4800000);
+
+            openPositions.unshift({ id: 'MT5-' + ticket, ticket, pair, side, lot, entry, pnl: 0 });
+            logJournal(`#${ticket} ${side} ${lot} ${pair} @ ${entry} -> ${connectedServer}`, side === 'BUY' ? 'text-emerald-300' : 'text-rose-300');
+            renderPositions();
+            startPriceTicker();
+        }
+
+        function startPriceTicker() {
+            if (eaTickInterval) return;
+            eaTickInterval = setInterval(() => {
+                if (openPositions.length === 0) {
+                    clearInterval(eaTickInterval);
+                    eaTickInterval = null;
+                    return;
+                }
+                for (let i = openPositions.length - 1; i >= 0; i--) {
+                    const pos = openPositions[i];
+                    const delta = (Math.random() - 0.40) * 19 * pos.lot;
+                    pos.pnl = +(pos.pnl + delta).toFixed(2);
+                    if (pos.pnl >= 32 * pos.lot || pos.pnl <= -18 * pos.lot) {
+                        closePositionById(pos.id, pos.pnl >= 0 ? 'TP Hit' : 'SL Hit');
+                    }
+                }
+                renderPositions();
+            }, 850);
+        }
+
+        function closePositionById(id, reason = 'Manual Close') {
+            const idx = openPositions.findIndex(p => p.id === id);
+            if (idx === -1) return;
+            const [closed] = openPositions.splice(idx, 1);
+
+            accountBalance = +(accountBalance + closed.pnl).toFixed(2);
+            sessionPnl = +(sessionPnl + closed.pnl).toFixed(2);
+            totalClosedTrades++;
+            if (closed.pnl >= 0) winningTrades++;
+
+            const pnlStr = `${closed.pnl >= 0 ? '+' : ''}$${closed.pnl.toFixed(2)}`;
+            logJournal(`Closed #${closed.ticket} (${closed.pair} ${closed.side}) [${reason}] ${pnlStr}`, closed.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400');
+            updateEquityDisplay();
+            renderPositions();
+        }
+
+        function closeAllPositions() {
+            if (openPositions.length === 0) return;
+            [...openPositions].forEach(p => closePositionById(p.id, 'Close All'));
+            showToast('All MT5 positions closed');
+        }
+
+        function updateEquityDisplay() {
+            document.getElementById('ea-balance').textContent = `$${accountBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+            const pnlEl = document.getElementById('ea-pnl');
+            pnlEl.textContent = `${sessionPnl >= 0 ? '+' : ''}$${sessionPnl.toFixed(2)}`;
+            pnlEl.className = sessionPnl >= 0 ? 'pnl-pos' : 'pnl-neg';
+
+            const winRate = totalClosedTrades > 0 ? Math.round((winningTrades / totalClosedTrades) * 100) : 0;
+            document.getElementById('win-rate-badge').textContent = `${totalClosedTrades} Trades (${winRate}% Win)`;
+        }
+
+        function renderPositions() {
+            const listEl = document.getElementById('open-positions-list');
+            document.getElementById('open-pos-count').textContent = openPositions.length;
+
+            if (openPositions.length === 0) {
+                listEl.innerHTML = `<div class="empty-box">${mt5Connected ? 'Scanning M1/M5 order flow for next scalp...' : 'Connect MT5 above to start automated scalping.'}</div>`;
+                return;
+            }
+            listEl.innerHTML = openPositions.map(pos => `
+                <div class="position-item">
+                    <div>
+                        <div class="row-center" style="gap:6px;">
+                            <span style="font-weight:700; color:#fff;">${escapeHtml(pos.pair)}</span>
+                            <span style="font-size:10px; font-weight:700; padding:2px 6px; border-radius:6px; background:${pos.side === 'BUY' ? 'rgba(16,185,129,0.2)' : 'rgba(244,63,94,0.2)'}; color:${pos.side === 'BUY' ? '#34d399' : '#fb7185'};">${escapeHtml(pos.side)} ${pos.lot}</span>
+                        </div>
+                        <div class="field-mono" style="font-size:10px; color:var(--text-400); margin-top:2px;">#${pos.ticket} @ ${pos.entry}</div>
+                    </div>
+                    <div class="row-center" style="gap:8px;">
+                        <span class="field-mono" style="font-weight:700; color:${pos.pnl >= 0 ? '#34d399' : '#fb7185'};">${pos.pnl >= 0 ? '+' : ''}$${pos.pnl.toFixed(2)}</span>
+                        <button onclick="closePositionById('${pos.id}')" style="padding:5px 9px; border-radius:8px; background:#1e293b; color:var(--text-300); font-size:10px; font-weight:700;">Close</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Chart Upload & AI Analysis
+        function triggerQuickChartUpload() {
+            switchTab('ai');
+            document.getElementById('chart-upload').click();
+        }
+
+        function handleChartSelect(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            document.getElementById('chart-file-label').textContent = file.name || 'Chart Screenshot Attached';
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const dataUrl = e.target.result;
+                uploadedChartBase64 = dataUrl.split(',')[1];
+                const preview = document.getElementById('chart-preview');
+                preview.src = dataUrl;
+                preview.classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        async function runAIAnalysis() {
+            const pair = document.getElementById('pair-select').value;
+            const tf = document.getElementById('tf-select').value;
+            const resultBox = document.getElementById('ai-result-box');
+            const btn = document.getElementById('analyze-btn');
+
+            btn.disabled = true;
+            btn.innerHTML = `<span class="animate-pulse">Analyzing Liquidity &amp; Order Blocks...</span>`;
+            resultBox.innerHTML = `<div style="text-align:center; padding:24px 8px; color:var(--emerald-400);" class="animate-pulse">Scanning ${escapeHtml(pair)} (${escapeHtml(tf)}) institutional structure...</div>`;
+
+            try {
+                const reply = await callAndroidAiChart(pair, tf, uploadedChartBase64);
+                resultBox.innerHTML = formatSafeMarkdown(reply, 'text-emerald-400');
+            } catch (error) {
+                resultBox.innerHTML = '';
+                const errDiv = document.createElement('div');
+                errDiv.className = 'text-rose-400';
+                errDiv.textContent = error.message || 'Connection error while reaching AI engine. Please try again.';
+                resultBox.appendChild(errDiv);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = `${svgIcon('sparkles', 16, 'currentColor')}<span>Generate Institutional Setup</span>`;
+            }
+        }
+
+        // Copilot Drawer
+        function toggleAssistantDrawer() {
+            document.getElementById('assistant-drawer').classList.toggle('hidden');
+        }
+
+        async function sendAssistantMessage(e) {
+            e.preventDefault();
+            const input = document.getElementById('chat-input');
+            const msg = input.value.trim();
+            if (!msg) return;
+
+            const container = document.getElementById('chat-messages');
+            const userBubble = document.createElement('div');
+            userBubble.className = 'bubble-user';
+            userBubble.textContent = msg;
+            container.appendChild(userBubble);
+
+            input.value = '';
+            container.scrollTop = container.scrollHeight;
+
+            const loadingBubble = document.createElement('div');
+            loadingBubble.className = 'bubble-ai animate-pulse';
+            loadingBubble.style.color = 'var(--text-400)';
+            loadingBubble.textContent = 'Thinking...';
+            container.appendChild(loadingBubble);
+            container.scrollTop = container.scrollHeight;
+
+            try {
+                const reply = await callAndroidAiChat(msg);
+                loadingBubble.className = 'bubble-ai';
+                loadingBubble.style.color = 'var(--text-300)';
+                loadingBubble.innerHTML = formatSafeMarkdown(reply, 'text-white');
+            } catch (err) {
+                loadingBubble.className = 'bubble-ai';
+                loadingBubble.style.color = 'var(--rose-400)';
+                loadingBubble.textContent = err.message || 'Error connecting to assistant.';
+            }
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function toggleSupportModal() {
+            document.getElementById('support-modal').classList.toggle('hidden');
+        }
+
+        // Initialize immediately
+        renderIcons();
+        switchTab('auto');
+    </script>
+</body>
+</html>

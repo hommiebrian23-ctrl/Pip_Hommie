@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">PipTraderAI</string>
+    <string name="brand_subtitle">MT5 Bridge &amp; Institutional Scalper</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_auto_mt5">Auto MT5</string>
+    <string name="nav_backtest">Backtest</string>
+    <string name="nav_ai">AI</string>
+    <string name="cd_upload_chart">Upload chart screenshot for AI analysis</string>
+    <string name="cd_open_copilot">Open PipTrader AI Copilot chat</string>
+    <string name="cd_open_support">Open MT5 bridge architecture and support guide</string>
+    <string name="risk_warning_banner">Automated and manual forex trading carries substantial risk of loss. Default mode is DEMO.</string>
+    <string name="ai_disclaimer_banner">AI technical analysis only — not financial advice or guaranteed trading signals.</string>
+</resources>

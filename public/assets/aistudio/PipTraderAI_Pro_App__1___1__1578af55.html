@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PipTraderAI Pro — MT5 Auto Scalper</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0b0e17;
+            color: #ffffff;
+            margin: 0;
+            padding: 0;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Ambient background glows */
+        .ambient-bg {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            overflow: hidden;
+            pointer-events: none;
+            background: radial-gradient(circle at 85% 35%, rgba(16, 185, 129, 0.08) 0%, transparent 45%),
+                        radial-gradient(circle at 15% 65%, rgba(99, 102, 241, 0.08) 0%, transparent 45%),
+                        radial-gradient(circle at 50% 95%, rgba(245, 158, 11, 0.12) 0%, transparent 40%),
+                        #0a0d14;
+        }
+
+        /* Custom subtle scrollbar */
+        ::-webkit-scrollbar {
+            width: 4px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.12);
+            border-radius: 10px;
+        }
+
+        /* Glowing orange upload button */
+        .orange-orb-btn {
+            background: linear-gradient(135deg, #ffb703 0%, #fb8500 50%, #e85d04 100%);
+            box-shadow: 0 0 24px rgba(251, 133, 0, 0.55), inset 0 2px 4px rgba(255, 255, 255, 0.4);
+        }
+
+        /* Emerald CTA button */
+        .emerald-cta {
+            background: linear-gradient(90deg, #10b981 0%, #14b8a6 100%);
+            box-shadow: 0 4px 20px rgba(16, 185, 129, 0.25);
+        }
+
+        /* Floating action buttons */
+        .fab-purple {
+            background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+            box-shadow: 0 8px 20px rgba(79, 70, 229, 0.4);
+        }
+
+        .fab-green {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            box-shadow: 0 8px 20px rgba(16, 185, 129, 0.35);
+        }
+
+        /* Bottom nav active pill */
+        .nav-active-pill {
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.04) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+
+        @keyframes pulse-slow {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+        .animate-pulse-slow {
+            animation: pulse-slow 3s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between relative select-none">
+
+    <!-- Ambient Background -->
+    <div class="ambient-bg"></div>
+
+    <!-- Main Content Container -->
+    <main class="relative z-10 flex-1 flex flex-col items-center justify-start px-4 pt-5 pb-28 max-w-md mx-auto w-full">
+
+        <!-- TOP BRAND / PRO UNLOCKED HEADER -->
+        <div class="w-full flex items-center justify-between mb-3 px-1">
+            <div class="flex items-center gap-2">
+                <div class="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+                    <i data-lucide="zap" class="w-4 h-4 text-emerald-400 fill-emerald-400"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-sm font-extrabold tracking-tight text-white">PipTraderAI</span>
+                        <span class="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-emerald-500 text-[#062419]">ELITE UNLOCKED</span>
+                    </div>
+                    <p class="text-[10px] text-slate-400">Universal MT5 Bridge & HFT Scalper</p>
+                </div>
+            </div>
+            <div id="top-bridge-badge" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#131826] border border-slate-800 text-[10px] font-semibold text-slate-400">
+                <span id="top-bridge-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                <span id="top-bridge-label">MT5 Offline</span>
+            </div>
+        </div>
+
+        <!-- VIEW 1: AI LOCKED SCREEN (Hidden by default since app opens unlocked) -->
+        <div id="view-ai-locked" class="hidden w-full bg-[#131826]/95 backdrop-blur-xl border border-slate-800/80 rounded-[28px] p-6 shadow-2xl relative transition-all duration-300">
+            <div class="flex justify-center mt-2 mb-5">
+                <div class="relative">
+                    <div class="w-16 h-16 rounded-2xl bg-[#102a2e] border border-emerald-500/20 flex items-center justify-center shadow-inner">
+                        <i data-lucide="lock" class="w-7 h-7 text-[#10b981] stroke-[2.2]"></i>
+                    </div>
+                    <div class="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-[#f59e0b] border-2 border-[#131826] flex items-center justify-center shadow-md">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5 text-[#131826] fill-[#131826]"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="text-center mb-6">
+                <h1 class="text-[22px] font-bold text-white tracking-tight mb-2.5">AI Trading Engine</h1>
+                <p class="text-[13.5px] leading-[1.55] text-slate-400 px-1">
+                    Access Gemini 3.7 deep multi-timeframe price action analysis and automated MT5 execution.
+                </p>
+            </div>
+            <button onclick="unlockNow()" class="w-full emerald-cta hover:brightness-110 active:scale-[0.98] transition-all text-[#062419] font-bold text-[15px] py-3.5 px-5 rounded-xl flex items-center justify-center gap-2 cursor-pointer">
+                <i data-lucide="zap" class="w-4 h-4 fill-[#062419]"></i>
+                <span>Open Unlocked Engine</span>
+            </button>
+        </div>
+
+        <!-- VIEW 2: UNLOCKED AI TRADING ENGINE (AI Tab) -->
+        <div id="view-ai-unlocked" class="hidden w-full bg-[#131826]/95 backdrop-blur-xl border border-emerald-500/30 rounded-[28px] p-5 shadow-2xl">
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span class="text-xs font-bold tracking-wider text-emerald-400 uppercase">GEMINI 3.7 ENGINE ACTIVE</span>
+                </div>
+                <span class="text-[10px] font-bold text-emerald-300 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">PRO ACCESS</span>
+            </div>
+
+            <h2 class="text-lg font-bold text-white mb-1">Institutional Chart Analyzer</h2>
+            <p class="text-xs text-slate-400 mb-4">Upload a chart screenshot or enter a trading pair for instant institutional setups & 1-click MT5 execution.</p>
+
+            <!-- Pair Selector & Upload -->
+            <div class="space-y-3 mb-4">
+                <div class="flex gap-2">
+                    <select id="pair-select" class="bg-[#0d111b] border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white flex-1 focus:outline-none focus:border-emerald-500">
+                        <option value="XAUUSD (Gold)">XAUUSD (Gold)</option>
+                        <option value="EURUSD">EURUSD</option>
+                        <option value="GBPUSD">GBPUSD</option>
+                        <option value="BTCUSD">BTCUSD</option>
+                        <option value="US30 (Dow Jones)">US30 (Dow Jones)</option>
+                        <option value="NAS100">NAS100</option>
+                        <option value="Volatility 75 Index">Volatility 75 Index (Deriv)</option>
+                    </select>
+                    <select id="tf-select" class="bg-[#0d111b] border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white w-24 focus:outline-none focus:border-emerald-500">
+                        <option value="1M">1M</option>
+                        <option value="5M">5M</option>
+                        <option value="15M">15M</option>
+                        <option value="1H" selected>1H</option>
+                        <option value="4H">4H</option>
+                    </select>
+                </div>
+
+                <!-- Optional Chart Image Input -->
+                <label class="flex items-center justify-center gap-2 w-full py-3 px-4 rounded-xl border border-dashed border-slate-700 bg-[#0d111b]/60 hover:border-emerald-500/50 cursor-pointer transition-colors">
+                    <i data-lucide="image-plus" class="w-4 h-4 text-emerald-400"></i>
+                    <span id="chart-file-label" class="text-xs text-slate-300">Attach Chart Screenshot (Optional)</span>
+                    <input type="file" id="chart-upload" accept="image/*" class="hidden" onchange="handleChartSelect(event)">
+                </label>
+
+                <button onclick="runAIAnalysis()" id="analyze-btn" class="w-full emerald-cta text-[#062419] font-bold text-sm py-3 rounded-xl flex items-center justify-center gap-2 cursor-pointer">
+                    <i data-lucide="sparkles" class="w-4 h-4 fill-[#062419]"></i>
+                    <span>Generate Institutional Setup</span>
+                </button>
+            </div>
+
+            <!-- AI Analysis Output Box -->
+            <div id="ai-result-box" class="bg-[#0d111b] border border-slate-800 rounded-2xl p-4 text-xs text-slate-300 space-y-2.5 min-h-[140px]">
+                <div class="text-slate-500 italic text-center py-6">
+                    Select a pair or upload a chart above to run multi-timeframe liquidity & order block analysis.
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW 3: MT5 ALL-BROKER BRIDGE & AUTO SCALPING EA (Default Active View) -->
+        <div id="view-auto-ea" class="w-full space-y-3.5">
+
+            <!-- CARD A: UNIVERSAL MT5 BROKER CONNECTION BRIDGE -->
+            <div class="w-full bg-[#131826]/95 backdrop-blur-xl border border-slate-800/90 rounded-[26px] p-4 shadow-2xl">
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2">
+                        <div class="w-7 h-7 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center">
+                            <i data-lucide="server" class="w-3.5 h-3.5 text-indigo-400"></i>
+                        </div>
+                        <div>
+                            <h2 class="text-xs font-extrabold text-white tracking-wide uppercase">MT5 Multi-Broker Bridge</h2>
+                            <p class="text-[10px] text-slate-400">MetaQuotes MetaTrader 5 WebSocket API</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span id="mt5-ping-pill" class="hidden text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">11ms</span>
+                        <span id="mt5-conn-badge" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/25">DISCONNECTED</span>
+                    </div>
+                </div>
+
+                <!-- Broker & Server Selection -->
+                <div class="space-y-2.5 mb-3">
+                    <div class="grid grid-cols-3 gap-2">
+                        <div class="col-span-2 bg-[#0d111b] border border-slate-800 rounded-xl px-3 py-2">
+                            <label class="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">Select MT5 Broker</label>
+                            <select id="mt5-broker-select" onchange="handleBrokerChange()" class="w-full bg-transparent text-xs font-semibold text-white focus:outline-none">
+                                <option value="Exness" data-server="Exness-MT5Real14" class="bg-[#0d111b]">Exness (All Servers)</option>
+                                <option value="ICMarkets" data-server="ICMarketsSC-MT5-4" class="bg-[#0d111b]">IC Markets Global</option>
+                                <option value="Pepperstone" data-server="Pepperstone-MT5-Live01" class="bg-[#0d111b]">Pepperstone</option>
+                                <option value="Deriv" data-server="Deriv-Server" class="bg-[#0d111b]">Deriv (Synthetics & FX)</option>
+                                <option value="XM" data-server="XMGlobal-MT5 7" class="bg-[#0d111b]">XM Global</option>
+                                <option value="FBS" data-server="FBS-Real-4" class="bg-[#0d111b]">FBS Markets</option>
+                                <option value="OctaFX" data-server="OctaFX-Real" class="bg-[#0d111b]">Octa (OctaFX)</option>
+                                <option value="HFM" data-server="HFMarketsSV-Live3" class="bg-[#0d111b]">HFM (HotForex)</option>
+                                <option value="FTMO" data-server="FTMO-Server3" class="bg-[#0d111b]">FTMO Prop Firm</option>
+                                <option value="FundedNext" data-server="FundedNext-Server" class="bg-[#0d111b]">FundedNext</option>
+                                <option value="Custom" data-server="" class="bg-[#0d111b]">+ Any Custom MT5 Broker</option>
+                            </select>
+                        </div>
+
+                        <div class="bg-[#0d111b] border border-slate-800 rounded-xl px-2.5 py-2">
+                            <label class="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">Account</label>
+                            <select id="mt5-acc-type" class="w-full bg-transparent text-xs font-bold text-emerald-400 focus:outline-none">
+                                <option value="Real" class="bg-[#0d111b]">Real / Live</option>
+                                <option value="Demo" class="bg-[#0d111b]">Demo</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Server Name Input (Auto-filled or custom editable) -->
+                    <div class="bg-[#0d111b] border border-slate-800 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                        <div class="flex-1">
+                            <label class="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">MT5 Broker Server Name</label>
+                            <input type="text" id="mt5-server-input" value="Exness-MT5Real14" placeholder="e.g. BrokerName-MT5Live" class="w-full bg-transparent text-xs font-mono text-slate-200 focus:outline-none">
+                        </div>
+                        <i data-lucide="globe" class="w-4 h-4 text-slate-500 shrink-0"></i>
+                    </div>
+
+                    <!-- Login ID & Password -->
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="bg-[#0d111b] border border-slate-800 rounded-xl px-3 py-2">
+                            <label class="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">MT5 Login ID</label>
+                            <input type="text" id="mt5-login-id" value="84920174" placeholder="Account Number" class="w-full bg-transparent text-xs font-mono font-semibold text-white focus:outline-none">
+                        </div>
+                        <div class="bg-[#0d111b] border border-slate-800 rounded-xl px-3 py-2">
+                            <label class="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">MT5 Password</label>
+                            <input type="password" id="mt5-password" value="••••••••••••" placeholder="Trader Password" class="w-full bg-transparent text-xs font-mono text-white focus:outline-none">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Auto-Run Toggle + Connect to MT5 Button -->
+                <div class="flex items-center justify-between gap-2.5 pt-1">
+                    <label class="flex items-center gap-2 cursor-pointer bg-[#0d111b] border border-slate-800 rounded-xl px-3 py-2.5 flex-1">
+                        <input type="checkbox" id="auto-run-on-connect" checked class="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer">
+                        <span class="text-[11px] font-semibold text-slate-300 leading-tight">Auto-Run Scalper on Connect</span>
+                    </label>
+
+                    <button onclick="toggleMT5Connection()" id="mt5-connect-btn" class="emerald-cta hover:brightness-110 active:scale-[0.98] text-[#062419] font-extrabold text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0">
+                        <i data-lucide="plug-zap" class="w-4 h-4"></i>
+                        <span>Connect MT5</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- CARD B: AUTOMATED MT5 SCALPING EA ENGINE -->
+            <div class="w-full bg-[#131826]/95 backdrop-blur-xl border border-slate-800/90 rounded-[26px] p-4 shadow-2xl">
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2">
+                        <span id="ea-status-dot" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+                        <span id="ea-status-text" class="text-[11px] font-extrabold tracking-wider text-slate-400 uppercase">SCALPING EA STANDBY</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[10px] font-mono text-slate-400">Magic: #77910</span>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">M1 / M5</span>
+                    </div>
+                </div>
+
+                <!-- Live MT5 Account Balance / Equity / Session PnL -->
+                <div class="flex items-center justify-between bg-[#0d111b] border border-slate-800 rounded-2xl p-3.5 mb-3">
+                    <div>
+                        <div class="text-[10px] text-slate-400 flex items-center gap-1.5">
+                            <span>MT5 Account Equity</span>
+                            <span id="ea-broker-tag" class="text-[9px] text-indigo-400 font-semibold">(Ready to Sync)</span>
+                        </div>
+                        <div class="flex items-baseline gap-2 mt-0.5">
+                            <span id="ea-balance" class="text-lg font-extrabold text-white">$10,000.00</span>
+                            <span id="ea-pnl" class="text-xs font-bold text-emerald-400">+$0.00</span>
+                        </div>
+                    </div>
+                    <button onclick="toggleScalpingEA()" id="ea-toggle-btn" class="bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs py-2.5 px-3.5 rounded-xl flex items-center gap-1.5 cursor-pointer transition-all border border-slate-700">
+                        <i data-lucide="play" class="w-3.5 h-3.5 text-emerald-400 fill-emerald-400"></i>
+                        <span>Run EA</span>
+                    </button>
+                </div>
+
+                <!-- EA Risk & Execution Parameters -->
+                <div class="grid grid-cols-3 gap-2 mb-3">
+                    <div class="bg-[#0d111b] border border-slate-800 rounded-xl p-2.5">
+                        <label class="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">Symbol</label>
+                        <select id="ea-pair" class="w-full bg-transparent text-xs font-bold text-white focus:outline-none">
+                            <option value="XAUUSD" class="bg-[#0d111b]">XAUUSD</option>
+                            <option value="EURUSD" class="bg-[#0d111b]">EURUSD</option>
+                            <option value="GBPUSD" class="bg-[#0d111b]">GBPUSD</option>
+                            <option value="US30" class="bg-[#0d111b]">US30</option>
+                            <option value="NAS100" class="bg-[#0d111b]">NAS100</option>
+                            <option value="BTCUSD" class="bg-[#0d111b]">BTCUSD</option>
+                            <option value="V75" class="bg-[#0d111b]">Vol 75 (Deriv)</option>
+                        </select>
+                    </div>
+                    <div class="bg-[#0d111b] border border-slate-800 rounded-xl p-2.5">
+                        <label class="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">Auto Lot</label>
+                        <input type="number" id="ea-lot" value="0.50" step="0.05" min="0.01" class="w-full bg-transparent text-xs font-bold text-white focus:outline-none">
+                    </div>
+                    <div class="bg-[#0d111b] border border-slate-800 rounded-xl p-2.5">
+                        <label class="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">TP / SL Pips</label>
+                        <div class="text-xs font-bold text-emerald-400">12 / 6 <span class="text-[9px] text-slate-500">ECN</span></div>
+                    </div>
+                </div>
+
+                <!-- Instant MT5 Manual Override Triggers -->
+                <div class="grid grid-cols-3 gap-2 mb-3">
+                    <button onclick="openScalpPosition('BUY')" class="py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 font-bold text-[11px] cursor-pointer transition-all">
+                        + MT5 BUY
+                    </button>
+                    <button onclick="openScalpPosition('SELL')" class="py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-400 font-bold text-[11px] cursor-pointer transition-all">
+                        - MT5 SELL
+                    </button>
+                    <button onclick="closeAllPositions()" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[11px] cursor-pointer transition-all">
+                        Close All
+                    </button>
+                </div>
+
+                <!-- Live Open MT5 Positions -->
+                <div class="mb-3">
+                    <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase mb-1.5">
+                        <span>Live MT5 Tickets (<span id="open-pos-count">0</span>)</span>
+                        <span class="text-[10px] text-emerald-400/80">Trailing SL Active</span>
+                    </div>
+                    <div id="open-positions-list" class="space-y-2 max-h-36 overflow-y-auto">
+                        <div class="text-center py-3.5 text-xs text-slate-500 bg-[#0d111b] rounded-xl border border-slate-800/70">
+                            Click <strong class="text-emerald-400">Connect MT5</strong> above to auto-start scalping on your broker.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- MT5 Terminal Bridge Execution Log -->
+                <div>
+                    <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase mb-1.5">
+                        <span>MT5 Terminal Execution Journal</span>
+                        <span id="win-rate-badge" class="text-[10px] text-slate-400">0 Trades</span>
+                    </div>
+                    <div id="closed-positions-list" class="space-y-1.5 max-h-28 overflow-y-auto text-[11px] bg-[#0d111b]/80 border border-slate-800/80 rounded-xl p-2.5 font-mono">
+                        <div class="text-slate-500 text-[10px]">[SYS] PipTraderAI MT5 Bridge initialized. Ready for broker login.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW 4: OTHER TABS (Home, Plan) -->
+        <div id="view-other-tab" class="hidden w-full bg-[#131826]/95 backdrop-blur-xl border border-slate-800/80 rounded-[28px] p-6 shadow-2xl text-center">
+            <div class="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto mb-4">
+                <i id="other-tab-icon" data-lucide="home" class="w-7 h-7 text-emerald-400"></i>
+            </div>
+            <h2 id="other-tab-title" class="text-xl font-bold text-white mb-2">Dashboard Overview</h2>
+            <p id="other-tab-desc" class="text-sm text-slate-400 mb-6">
+                All Pro & Elite features are unlocked. Connect any MT5 broker for automated high-frequency scalping.
+            </p>
+            <button onclick="switchTab('auto')" class="emerald-cta text-[#062419] font-bold text-sm py-3 px-6 rounded-xl inline-flex items-center gap-2 cursor-pointer">
+                <span>Go to MT5 Auto Scalper</span>
+                <i data-lucide="arrow-right" class="w-4 h-4"></i>
+            </button>
+        </div>
+
+    </main>
+
+    <!-- FLOATING ACTION BUTTONS (Right Side) -->
+    <div class="fixed right-3 bottom-24 z-30 flex flex-col gap-3 items-center">
+        <!-- Purple AI Assistant FAB -->
+        <button onclick="toggleAssistantDrawer()" aria-label="AI Assistant" class="relative w-12 h-12 rounded-full fab-purple flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-transform cursor-pointer">
+            <i data-lucide="sparkles" class="w-5 h-5"></i>
+            <span class="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#10b981] border-2 border-[#0b0e17]"></span>
+        </button>
+
+        <!-- Green Customer Support FAB -->
+        <button onclick="toggleSupportModal()" aria-label="Customer Support" class="w-12 h-12 rounded-full fab-green flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-transform cursor-pointer">
+            <i data-lucide="headphones" class="w-5 h-5"></i>
+        </button>
+    </div>
+
+    <!-- BOTTOM NAVIGATION BAR (Floating Glass Pill) -->
+    <nav class="fixed bottom-4 left-0 right-0 z-30 px-4 max-w-md mx-auto">
+        <div class="bg-[#161b26]/90 backdrop-blur-xl border border-slate-800/90 rounded-full px-3 py-1.5 flex items-center justify-between shadow-2xl relative">
+            
+            <!-- Home Tab -->
+            <button onclick="switchTab('home')" id="nav-home" class="nav-btn flex flex-col items-center justify-center py-1.5 px-3.5 rounded-2xl text-slate-400 hover:text-slate-200 transition-all cursor-pointer">
+                <i data-lucide="home" class="w-4 h-4 mb-0.5"></i>
+                <span class="text-[10px] font-medium">Home</span>
+            </button>
+
+            <!-- Auto Tab (Active by default) -->
+            <button onclick="switchTab('auto')" id="nav-auto" class="nav-btn nav-active-pill flex flex-col items-center justify-center py-1.5 px-3.5 rounded-2xl text-white transition-all cursor-pointer">
+                <i data-lucide="zap" class="w-4 h-4 mb-0.5 text-emerald-400"></i>
+                <span class="text-[10px] font-semibold">Auto MT5</span>
+                <span class="w-3 h-0.5 bg-indigo-400 rounded-full mt-0.5"></span>
+            </button>
+
+            <!-- Center Elevated Orange Upload Button -->
+            <div class="relative -top-3">
+                <button onclick="triggerQuickChartUpload()" aria-label="Upload Chart" class="w-12 h-12 rounded-full orange-orb-btn flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-transform cursor-pointer">
+                    <i data-lucide="upload" class="w-5 h-5 stroke-[2.3]"></i>
+                </button>
+            </div>
+
+            <!-- Plan Tab -->
+            <button onclick="switchTab('plan')" id="nav-plan" class="nav-btn flex flex-col items-center justify-center py-1.5 px-3.5 rounded-2xl text-slate-400 hover:text-slate-200 transition-all cursor-pointer">
+                <i data-lucide="shield-check" class="w-4 h-4 mb-0.5 text-emerald-400"></i>
+                <span class="text-[10px] font-medium">Elite</span>
+            </button>
+
+            <!-- AI Tab -->
+            <button onclick="switchTab('ai')" id="nav-ai" class="nav-btn flex flex-col items-center justify-center py-1.5 px-4 rounded-2xl text-slate-400 hover:text-slate-200 transition-all cursor-pointer">
+                <i data-lucide="bar-chart-2" class="w-4 h-4 mb-0.5"></i>
+                <span class="text-[10px] font-medium">AI</span>
+            </button>
+
+        </div>
+    </nav>
+
+    <!-- AI ASSISTANT DRAWER (Purple Sparkle FAB) -->
+    <div id="assistant-drawer" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+        <div class="bg-[#131826] border border-indigo-500/30 rounded-3xl w-full max-w-md p-5 shadow-2xl flex flex-col max-h-[80vh]">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-full fab-purple flex items-center justify-center">
+                        <i data-lucide="sparkles" class="w-4 h-4 text-white"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-white">PipTrader AI Copilot</h3>
+                        <span class="text-[10px] text-emerald-400 flex items-center gap-1">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Online • MT5 Bridge Synced
+                        </span>
+                    </div>
+                </div>
+                <button onclick="toggleAssistantDrawer()" class="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white cursor-pointer">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div id="chat-messages" class="flex-1 overflow-y-auto py-4 space-y-3 text-xs">
+                <div class="bg-[#0d111b] border border-slate-800 rounded-2xl rounded-tl-none p-3 text-slate-300 max-w-[85%]">
+                    PipTraderAI Elite is unlocked! Connect your MT5 broker account on the Auto MT5 tab and the scalping EA will execute automatically. Ask me anything about lot sizing, spread filters, or market setups.
+                </div>
+            </div>
+
+            <form onsubmit="sendAssistantMessage(event)" class="flex gap-2 pt-2 border-t border-slate-800">
+                <input type="text" id="chat-input" placeholder="Ask about MT5 settings or strategy..." class="flex-1 bg-[#0d111b] border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                <button type="submit" class="fab-purple px-4 rounded-xl text-white flex items-center justify-center cursor-pointer">
+                    <i data-lucide="send" class="w-4 h-4"></i>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- SUPPORT MODAL (Green Headphones FAB) -->
+    <div id="support-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-[#131826] border border-slate-800 rounded-3xl w-full max-w-sm p-6 text-center shadow-2xl">
+            <div class="w-12 h-12 rounded-full fab-green flex items-center justify-center mx-auto mb-3 text-white">
+                <i data-lucide="headphones" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-lg font-bold text-white mb-1">24/7 MT5 Bridge Support</h3>
+            <p class="text-xs text-slate-400 mb-4">Need assistance connecting a custom MetaTrader 5 broker server? Our desk responds in under 3 minutes.</p>
+            <div class="space-y-2 mb-4 text-left bg-[#0d111b] p-3.5 rounded-2xl border border-slate-800 text-xs">
+                <div class="flex justify-between">
+                    <span class="text-slate-400">WhatsApp Desk:</span>
+                    <span class="text-emerald-400 font-semibold">+254 700 123 456</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-slate-400">MT5 Bridge Status:</span>
+                    <span class="text-emerald-400 font-semibold">All Brokers Operational</span>
+                </div>
+            </div>
+            <button onclick="toggleSupportModal()" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer">
+                Close
+            </button>
+        </div>
+    </div>
+
+    <!-- CUSTOM TOAST MESSAGE BOX -->
+    <div id="toast-box" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#161d2e] border border-emerald-500/40 text-white px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-2 text-xs font-medium max-w-[92vw]">
+        <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+        <span id="toast-text" class="truncate">Notification</span>
+    </div>
+
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // Unlocked by default on startup
+        let isUnlocked = true;
+        let uploadedChartBase64 = null;
+
+        // Show custom toast notification
+        function showToast(message) {
+            const toast = document.getElementById('toast-box');
+            const text = document.getElementById('toast-text');
+            text.textContent = message;
+            toast.classList.remove('hidden');
+            setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 3400);
+        }
+
+        function unlockNow() {
+            isUnlocked = true;
+            switchTab('auto');
+            showToast('PipTraderAI Elite Unlocked');
+        }
+
+        // Navigation switching
+        function switchTab(tab) {
+            const lockedView = document.getElementById('view-ai-locked');
+            const unlockedView = document.getElementById('view-ai-unlocked');
+            const autoEaView = document.getElementById('view-auto-ea');
+            const otherView = document.getElementById('view-other-tab');
+
+            // Reset nav button styles
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.classList.remove('nav-active-pill', 'text-white');
+                btn.classList.add('text-slate-400');
+                const indicator = btn.querySelector('span.bg-indigo-400');
+                if (indicator) indicator.remove();
+            });
+
+            // Highlight active tab
+            const activeBtn = document.getElementById(`nav-${tab}`);
+            if (activeBtn) {
+                activeBtn.classList.add('nav-active-pill', 'text-white');
+                activeBtn.classList.remove('text-slate-400');
+                const bar = document.createElement('span');
+                bar.className = 'w-3 h-0.5 bg-indigo-400 rounded-full mt-0.5';
+                activeBtn.appendChild(bar);
+            }
+
+            if (tab === 'ai') {
+                otherView.classList.add('hidden');
+                autoEaView.classList.add('hidden');
+                lockedView.classList.add('hidden');
+                unlockedView.classList.remove('hidden');
+            } else if (tab === 'auto') {
+                lockedView.classList.add('hidden');
+                unlockedView.classList.add('hidden');
+                otherView.classList.add('hidden');
+                autoEaView.classList.remove('hidden');
+            } else {
+                lockedView.classList.add('hidden');
+                unlockedView.classList.add('hidden');
+                autoEaView.classList.add('hidden');
+                otherView.classList.remove('hidden');
+
+                const titleEl = document.getElementById('other-tab-title');
+                const descEl = document.getElementById('other-tab-desc');
+                const iconEl = document.getElementById('other-tab-icon');
+
+                if (tab === 'home') {
+                    titleEl.textContent = 'Market Pulse & Session Liquidity';
+                    descEl.textContent = 'London & New York Overlap Active. Universal MT5 Bridge supports all ECN, Standard, Prop Firm, and Synthetic brokers.';
+                    iconEl.setAttribute('data-lucide', 'home');
+                } else if (tab === 'plan') {
+                    titleEl.textContent = 'PipTraderAI Elite Active';
+                    descEl.textContent = 'Full lifetime access active: Unlimited MT5 broker connections, automated HFT scalping EA, and Gemini 3.7 chart scans.';
+                    iconEl.setAttribute('data-lucide', 'shield-check');
+                }
+                lucide.createIcons();
+            }
+        }
+
+        // --- MT5 MULTI-BROKER BRIDGE LOGIC ---
+        let mt5Connected = false;
+        let connectedBroker = '';
+        let connectedServer = '';
+        let connectedLogin = '';
+        let pingInterval = null;
+
+        function handleBrokerChange() {
+            const select = document.getElementById('mt5-broker-select');
+            const selectedOption = select.options[select.selectedIndex];
+            const defaultServer = selectedOption.getAttribute('data-server');
+            const serverInput = document.getElementById('mt5-server-input');
+            serverInput.value = defaultServer || '';
+            if (select.value === 'Custom') {
+                serverInput.focus();
+            }
+        }
+
+        function logJournal(message, colorClass = 'text-slate-300') {
+            const histEl = document.getElementById('closed-positions-list');
+            // Clear initial placeholder if present
+            if (histEl.children.length === 1 && histEl.children[0].textContent.includes('[SYS] PipTraderAI MT5 Bridge initialized')) {
+                histEl.innerHTML = '';
+            }
+            const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            const entry = document.createElement('div');
+            entry.className = `text-[10.5px] leading-snug ${colorClass}`;
+            entry.textContent = `[${time}] ${message}`;
+            histEl.prepend(entry);
+            while (histEl.children.length > 25) {
+                histEl.removeChild(histEl.lastChild);
+            }
+        }
+
+        function toggleMT5Connection() {
+            const btn = document.getElementById('mt5-connect-btn');
+            const badge = document.getElementById('mt5-conn-badge');
+            const pingPill = document.getElementById('mt5-ping-pill');
+            const topDot = document.getElementById('top-bridge-dot');
+            const topLabel = document.getElementById('top-bridge-label');
+            const brokerTag = document.getElementById('ea-broker-tag');
+
+            if (!mt5Connected) {
+                const broker = document.getElementById('mt5-broker-select').value;
+                const server = document.getElementById('mt5-server-input').value.trim() || `${broker}-MT5Live`;
+                const login = document.getElementById('mt5-login-id').value.trim();
+                const accType = document.getElementById('mt5-acc-type').value;
+
+                if (!login) {
+                    showToast('Please enter your MT5 Login ID');
+                    return;
+                }
+
+                // Connecting state
+                btn.disabled = true;
+                btn.innerHTML = `<span class="animate-pulse">Handshaking...</span>`;
+                logJournal(`Connecting to ${server} (Login #${login})...`, 'text-amber-400');
+
+                setTimeout(() => {
+                    mt5Connected = true;
+                    connectedBroker = broker === 'Custom' ? server.split('-')[0] : broker;
+                    connectedServer = server;
+                    connectedLogin = login;
+
+                    btn.disabled = false;
+                    btn.className = 'bg-rose-500/90 hover:bg-rose-600 text-white font-bold text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0';
+                    btn.innerHTML = `<i data-lucide="unplug" class="w-3.5 h-3.5"></i><span>Disconnect</span>`;
+
+                    badge.textContent = `CONNECTED • ${accType.toUpperCase()}`;
+                    badge.className = 'text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+
+                    pingPill.classList.remove('hidden');
+                    topDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+                    topLabel.textContent = `${connectedBroker} (${login})`;
+                    topLabel.className = 'text-emerald-400 font-bold';
+                    brokerTag.textContent = `(${connectedBroker} #${login})`;
+
+                    logJournal(`MT5 Bridge Connected: ${server} | Account #${login} (${accType})`, 'text-emerald-400');
+                    showToast(`Connected to ${connectedBroker} MT5!`);
+                    lucide.createIcons();
+
+                    // Start live latency ticker
+                    pingInterval = setInterval(() => {
+                        const ms = Math.floor(8 + Math.random() * 9);
+                        pingPill.textContent = `${ms}ms`;
+                    }, 2200);
+
+                    // Auto-start Scalping EA if checkbox is checked
+                    const autoRun = document.getElementById('auto-run-on-connect').checked;
+                    if (autoRun && !eaRunning) {
+                        startScalpingEA();
+                    }
+                }, 850);
+            } else {
+                // Disconnect MT5
+                mt5Connected = false;
+                clearInterval(pingInterval);
+                if (eaRunning) {
+                    stopScalpingEA();
+                }
+
+                btn.className = 'emerald-cta hover:brightness-110 active:scale-[0.98] text-[#062419] font-extrabold text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-all shrink-0';
+                btn.innerHTML = `<i data-lucide="plug-zap" class="w-4 h-4"></i><span>Connect MT5</span>`;
+
+                badge.textContent = 'DISCONNECTED';
+                badge.className = 'text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/25';
+
+                pingPill.classList.add('hidden');
+                topDot.className = 'w-2 h-2 rounded-full bg-amber-400';
+                topLabel.textContent = 'MT5 Offline';
+                topLabel.className = 'text-slate-400';
+                brokerTag.textContent = '(Disconnected)';
+
+                logJournal(`Disconnected from ${connectedServer}.`, 'text-amber-400');
+                showToast('MT5 Bridge Disconnected');
+                lucide.createIcons();
+            }
+        }
+
+        // --- SCALPING EA ENGINE LOGIC ---
+        let eaRunning = false;
+        let eaInterval = null;
+        let eaTickInterval = null;
+        let accountBalance = 10000.00;
+        let sessionPnl = 0.00;
+        let totalClosedTrades = 0;
+        let winningTrades = 0;
+        let openPositions = [];
+
+        const basePrices = {
+            'XAUUSD': 2642.50,
+            'EURUSD': 1.08420,
+            'GBPUSD': 1.29640,
+            'US30': 43850.0,
+            'NAS100': 21140.5,
+            'BTCUSD': 94200.0,
+            'V75': 418920.45
+        };
+
+        function toggleScalpingEA() {
+            if (eaRunning) {
+                stopScalpingEA();
+            } else {
+                startScalpingEA();
+            }
+        }
+
+        function startScalpingEA() {
+            if (!mt5Connected) {
+                showToast('Connecting MT5 Bridge first...');
+                toggleMT5Connection();
+                return;
+            }
+
+            eaRunning = true;
+            const dot = document.getElementById('ea-status-dot');
+            const statusText = document.getElementById('ea-status-text');
+            const btn = document.getElementById('ea-toggle-btn');
+
+            dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse';
+            statusText.className = 'text-[11px] font-extrabold tracking-wider text-emerald-400 uppercase';
+            statusText.textContent = 'AUTO-SCALPING LIVE ON MT5';
+            btn.className = 'bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs py-2.5 px-3.5 rounded-xl flex items-center gap-1.5 cursor-pointer transition-all';
+            btn.innerHTML = `<i data-lucide="square" class="w-3.5 h-3.5 fill-white"></i><span>Stop EA</span>`;
+
+            logJournal(`Scalping EA Started on ${connectedBroker} (${document.getElementById('ea-pair').value} M1/M5)`, 'text-emerald-400');
+            showToast(`Scalping EA Auto-Running on ${connectedBroker}`);
+            lucide.createIcons();
+
+            // Place initial scalp order immediately & continue scanning M1 ticks
+            openScalpPosition(Math.random() > 0.45 ? 'BUY' : 'SELL', true);
+            eaInterval = setInterval(() => {
+                if (eaRunning && openPositions.length < 3) {
+                    openScalpPosition(Math.random() > 0.46 ? 'BUY' : 'SELL', true);
+                }
+            }, 3800);
+        }
+
+        function stopScalpingEA() {
+            eaRunning = false;
+            const dot = document.getElementById('ea-status-dot');
+            const statusText = document.getElementById('ea-status-text');
+            const btn = document.getElementById('ea-toggle-btn');
+
+            dot.className = 'w-2.5 h-2.5 rounded-full bg-slate-500';
+            statusText.className = 'text-[11px] font-extrabold tracking-wider text-slate-400 uppercase';
+            statusText.textContent = 'SCALPING EA STANDBY';
+            btn.className = 'bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs py-2.5 px-3.5 rounded-xl flex items-center gap-1.5 cursor-pointer transition-all border border-slate-700';
+            btn.innerHTML = `<i data-lucide="play" class="w-3.5 h-3.5 text-emerald-400 fill-emerald-400"></i><span>Run EA</span>`;
+            clearInterval(eaInterval);
+            logJournal('Scalping EA Paused by user.', 'text-slate-400');
+            lucide.createIcons();
+        }
+
+        function openScalpPosition(side, isAuto = false) {
+            if (!mt5Connected) {
+                showToast('Connect to an MT5 Broker first');
+                return;
+            }
+            const pair = document.getElementById('ea-pair').value;
+            const lot = parseFloat(document.getElementById('ea-lot').value) || 0.50;
+            const decimals = (pair === 'EURUSD' || pair === 'GBPUSD') ? 5 : 2;
+            const jitter = (Math.random() - 0.5) * ((pair === 'EURUSD' || pair === 'GBPUSD') ? 0.0010 : 1.5);
+            const entry = +(basePrices[pair] + jitter).toFixed(decimals);
+            const ticket = Math.floor(5100000 + Math.random() * 4800000);
+
+            const pos = {
+                id: 'MT5-' + ticket,
+                ticket,
+                pair,
+                side,
+                lot,
+                entry,
+                pnl: 0
+            };
+            openPositions.unshift(pos);
+            logJournal(`#${ticket} ${side} ${lot} ${pair} @ ${entry} -> ${connectedServer}`, side === 'BUY' ? 'text-emerald-300' : 'text-rose-300');
+            renderPositions();
+            startPriceTicker();
+        }
+
+        function startPriceTicker() {
+            if (eaTickInterval) return;
+            eaTickInterval = setInterval(() => {
+                if (openPositions.length === 0) {
+                    clearInterval(eaTickInterval);
+                    eaTickInterval = null;
+                    return;
+                }
+
+                for (let i = openPositions.length - 1; i >= 0; i--) {
+                    const pos = openPositions[i];
+                    // Simulated institutional M1 scalp momentum
+                    const delta = (Math.random() - 0.40) * 19 * pos.lot;
+                    pos.pnl = +(pos.pnl + delta).toFixed(2);
+
+                    // Auto-close at Take Profit (+$32*lot) or Stop Loss (-$18*lot)
+                    if (pos.pnl >= 32 * pos.lot || pos.pnl <= -18 * pos.lot) {
+                        closePositionById(pos.id, pos.pnl >= 0 ? 'TP Hit' : 'SL Hit');
+                    }
+                }
+                renderPositions();
+            }, 850);
+        }
+
+        function closePositionById(id, reason = 'Manual Close') {
+            const idx = openPositions.findIndex(p => p.id === id);
+            if (idx === -1) return;
+            const [closed] = openPositions.splice(idx, 1);
+
+            accountBalance = +(accountBalance + closed.pnl).toFixed(2);
+            sessionPnl = +(sessionPnl + closed.pnl).toFixed(2);
+            totalClosedTrades++;
+            if (closed.pnl >= 0) winningTrades++;
+
+            const pnlStr = `${closed.pnl >= 0 ? '+' : ''}$${closed.pnl.toFixed(2)}`;
+            logJournal(`Closed #${closed.ticket} (${closed.pair} ${closed.side}) [${reason}] ${pnlStr}`, closed.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400');
+
+            updateEquityDisplay();
+            renderPositions();
+        }
+
+        function closeAllPositions() {
+            if (openPositions.length === 0) return;
+            [...openPositions].forEach(p => closePositionById(p.id, 'Close All'));
+            showToast('All MT5 positions closed');
+        }
+
+        function updateEquityDisplay() {
+            document.getElementById('ea-balance').textContent = `$${accountBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+            const pnlEl = document.getElementById('ea-pnl');
+            pnlEl.textContent = `${sessionPnl >= 0 ? '+' : ''}$${sessionPnl.toFixed(2)}`;
+            pnlEl.className = `text-xs font-bold ${sessionPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+
+            const winRate = totalClosedTrades > 0 ? Math.round((winningTrades / totalClosedTrades) * 100) : 0;
+            document.getElementById('win-rate-badge').textContent = `${totalClosedTrades} Trades (${winRate}% Win)`;
+        }
+
+        function renderPositions() {
+            const listEl = document.getElementById('open-positions-list');
+            const countEl = document.getElementById('open-pos-count');
+            countEl.textContent = openPositions.length;
+
+            if (openPositions.length === 0) {
+                listEl.innerHTML = `<div class="text-center py-3.5 text-xs text-slate-500 bg-[#0d111b] rounded-xl border border-slate-800/70">${mt5Connected ? 'Scanning M1/M5 order flow for next scalp...' : 'Connect MT5 above to start automated scalping.'}</div>`;
+            } else {
+                listEl.innerHTML = openPositions.map(pos => `
+                    <div class="flex items-center justify-between bg-[#0d111b] border border-slate-800 rounded-xl px-3 py-2 text-xs">
+                        <div>
+                            <div class="flex items-center gap-1.5">
+                                <span class="font-bold text-white">${pos.pair}</span>
+                                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${pos.side === 'BUY' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'}">${pos.side} ${pos.lot}</span>
+                            </div>
+                            <div class="text-[10px] text-slate-400 font-mono">#${pos.ticket} @ ${pos.entry}</div>
+                        </div>
+                        <div class="flex items-center gap-2.5">
+                            <span class="font-bold font-mono ${pos.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${pos.pnl >= 0 ? '+' : ''}$${pos.pnl.toFixed(2)}</span>
+                            <button onclick="closePositionById('${pos.id}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-500/30 text-[10px] font-bold text-slate-300 hover:text-white cursor-pointer">Close</button>
+                        </div>
+                    </div>
+                `).join('');
+            }
+        }
+
+        // Center orange upload button handler
+        function triggerQuickChartUpload() {
+            switchTab('ai');
+            document.getElementById('chart-upload').click();
+        }
+
+        function handleChartSelect(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            document.getElementById('chart-file-label').textContent = file.name;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                uploadedChartBase64 = e.target.result.split(',')[1];
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // Exponential backoff fetch helper for Gemini API
+        async function fetchGeminiWithRetry(payload) {
+            const apiKey = "";
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+            const delays = [1000, 2000, 4000];
+
+            for (let i = 0; i <= delays.length; i++) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!response.ok) throw new Error('API request failed');
+                    return await response.json();
+                } catch (err) {
+                    if (i === delays.length) throw err;
+                    await new Promise(res => setTimeout(res, delays[i]));
+                }
+            }
+        }
+
+        // Run Institutional AI Analysis via Gemini API
+        async function runAIAnalysis() {
+            const pair = document.getElementById('pair-select').value;
+            const tf = document.getElementById('tf-select').value;
+            const resultBox = document.getElementById('ai-result-box');
+            const btn = document.getElementById('analyze-btn');
+
+            btn.disabled = true;
+            btn.innerHTML = `<span class="animate-pulse">Analyzing Liquidity & Order Blocks...</span>`;
+            resultBox.innerHTML = `<div class="text-center py-6 text-emerald-400 animate-pulse">Scanning ${pair} (${tf}) institutional structure...</div>`;
+
+            const promptText = `Provide a concise, structured institutional SMC (Smart Money Concepts) trade setup for ${pair} on the ${tf} timeframe. Include: Market Bias, Key Order Block / Liquidity Sweep zone, Entry, TP1, TP2, and Stop Loss. Keep it brief and formatted cleanly with bold labels.`;
+
+            const parts = [{ text: promptText }];
+            if (uploadedChartBase64) {
+                parts.push({
+                    inlineData: {
+                        mimeType: "image/png",
+                        data: uploadedChartBase64
+                    }
+                });
+            }
+
+            try {
+                const data = await fetchGeminiWithRetry({
+                    contents: [{ role: "user", parts: parts }]
+                });
+                const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || "Unable to generate setup right now.";
+                resultBox.innerHTML = reply
+                    .replace(/\*\*(.*?)\*\*/g, '<strong class="text-emerald-400">$1</strong>')
+                    .replace(/\n/g, '<br>');
+            } catch (error) {
+                resultBox.innerHTML = `<div class="text-rose-400">Connection error while reaching AI engine. Please try again.</div>`;
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = `<i data-lucide="sparkles" class="w-4 h-4 fill-[#062419]"></i><span>Generate Institutional Setup</span>`;
+                lucide.createIcons();
+            }
+        }
+
+        // AI Assistant Drawer Controls
+        function toggleAssistantDrawer() {
+            document.getElementById('assistant-drawer').classList.toggle('hidden');
+        }
+
+        async function sendAssistantMessage(e) {
+            e.preventDefault();
+            const input = document.getElementById('chat-input');
+            const msg = input.value.trim();
+            if (!msg) return;
+
+            const container = document.getElementById('chat-messages');
+            container.innerHTML += `
+                <div class="bg-indigo-600/30 border border-indigo-500/40 rounded-2xl rounded-tr-none p-3 text-white max-w-[85%] ml-auto">
+                    ${msg}
+                </div>
+            `;
+            input.value = '';
+            container.scrollTop = container.scrollHeight;
+
+            const loadingId = 'msg-' + Date.now();
+            container.innerHTML += `
+                <div id="${loadingId}" class="bg-[#0d111b] border border-slate-800 rounded-2xl rounded-tl-none p-3 text-slate-400 max-w-[85%] animate-pulse">
+                    Thinking...
+                </div>
+            `;
+            container.scrollTop = container.scrollHeight;
+
+            try {
+                const data = await fetchGeminiWithRetry({
+                    contents: [{ role: "user", parts: [{ text: msg }] }],
+                    systemInstruction: {
+                        parts: [{ text: "You are PipTraderAI Copilot, an expert institutional forex, MetaTrader 5 (MT5) scalping EA, and crypto trading assistant. Give concise, helpful answers." }]
+                    }
+                });
+                const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || "No response.";
+                document.getElementById(loadingId).outerHTML = `
+                    <div class="bg-[#0d111b] border border-slate-800 rounded-2xl rounded-tl-none p-3 text-slate-300 max-w-[85%]">
+                        ${reply.replace(/\*\*(.*?)\*\*/g, '<strong class="text-white">$1</strong>').replace(/\n/g, '<br>')}
+                    </div>
+                `;
+            } catch (err) {
+                document.getElementById(loadingId).textContent = "Error connecting to assistant.";
+            }
+            container.scrollTop = container.scrollHeight;
+        }
+
+        // Support Modal Controls
+        function toggleSupportModal() {
+            document.getElementById('support-modal').classList.toggle('hidden');
+        }
+
+        // Auto-initialize on load: already unlocked and on Auto MT5 tab
+        window.addEventListener('DOMContentLoaded', () => {
+            switchTab('auto');
+        });
+    </script>
+</body>
+</html>
