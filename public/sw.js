@@ -1,9 +1,11 @@
 /**
- * Pip Hommie — Lightweight PWA Service Worker
- * Enables Windows / Desktop Chrome & Edge installability while keeping all
- * live broker API calls strictly network-only (never cached).
+ * Pip Hommie — OTA Auto-Updating PWA Service Worker
+ * - Network-first for HTML navigation & scripts (falls back to cache only if offline)
+ * - Deletes all old caches during `activate`
+ * - Supports instant `SKIP_WAITING` activation triggered by UpdateBanner
+ * - Never caches cross-origin or `/v1/` broker API requests
  */
-const CACHE_NAME = 'pip-hommie-pwa-v1';
+const CACHE_NAME = 'pip-hommie-pwa-v2';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -14,9 +16,7 @@ const STATIC_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(STATIC_ASSETS).catch(() => {}))
-      .then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS).catch(() => {}))
   );
 });
 
@@ -28,24 +28,54 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Never cache cross-origin or broker API traffic
   if (url.origin !== self.location.origin || url.pathname.includes('/v1/')) {
     return;
   }
 
-  // Network-first for HTML documents; cache fallback for offline resilience
+  // Network-first for HTML navigation requests (cache fallback only when offline)
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req).catch(() => caches.match('./index.html'))
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy).catch(() => {}));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
     );
     return;
   }
 
+  // Network-first for JS/JSON so OTA config and code updates apply immediately
+  if (url.pathname.endsWith('.js') || url.pathname.endsWith('.json')) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy).catch(() => {}));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // Cache-first for static icons/images with network fallback
   event.respondWith(
     caches.match(req).then((cached) => cached || fetch(req))
   );

@@ -24,6 +24,10 @@
     // 4. Personal password required to unlock the mobile app:
     var APP_ACCESS_PASSWORD = 'PASTE_YOUR_PERSONAL_PASSWORD_HERE';
 
+    // 5. App version used for OTA update checks and GitHub Releases comparison:
+    var APP_VERSION = '1.0.0';
+    var GITHUB_RELEASES_API_URL = 'https://api.github.com/repos/hommiebrian23-ctrl/Pip_Hommie/releases/latest';
+
     var PLACEHOLDER_APK = 'PASTE_YOUR_APK_DOWNLOAD_LINK_HERE';
     var PLACEHOLDER_KEY = 'PASTE_YOUR_TICKERALL_CF_API_KEY_HERE';
     var PLACEHOLDER_PASS = 'PASTE_YOUR_PERSONAL_PASSWORD_HERE';
@@ -118,6 +122,8 @@
     }
 
     var config = {
+        APP_VERSION: APP_VERSION,
+        GITHUB_RELEASES_API_URL: GITHUB_RELEASES_API_URL,
         APK_DOWNLOAD_URL: APK_DOWNLOAD_URL,
         TICKERALL_BASE_URL: resolveTickerAllBaseUrl(),
         hasConfiguredApkUrl: function () {

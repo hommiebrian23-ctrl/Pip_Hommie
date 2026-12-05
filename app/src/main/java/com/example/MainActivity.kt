@@ -1,6 +1,7 @@
 package com.example
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -9,6 +10,7 @@ import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -52,6 +54,9 @@ import javax.net.ssl.HttpsURLConnection
 import org.json.JSONObject
 
 private const val WEB_TAG = "PipTraderWebHost"
+private const val LIVE_OTA_APP_URL = "https://hommiebrian23-ctrl.github.io/Pip_Hommie/?app=true"
+private const val LIVE_OTA_HOST = "hommiebrian23-ctrl.github.io"
+private const val LOCAL_FALLBACK_HOST = "piptrader.local"
 private const val MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024
 private val ALLOWED_HTTP_METHODS = setOf("GET", "POST", "PUT", "DELETE", "PATCH")
 private val LightCanvas = ComposeColor(0xFFF4F6FB)
@@ -222,6 +227,24 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun getAppAccessPasswordFingerprint(): String = AppConfig.accessPasswordFingerprint()
+
+        @JavascriptInterface
+        fun openExternalUrl(rawUrl: String) {
+            val trimmed = rawUrl.trim()
+            if (!trimmed.startsWith("https://")) return
+            val parsed = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return
+            val host = parsed.host.orEmpty().lowercase()
+            if (host != "github.com" && host != "objects.githubusercontent.com" && host != LIVE_OTA_HOST) {
+                return
+            }
+            runOnUiThread {
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, parsed))
+                }.onFailure {
+                    Log.w(WEB_TAG, "Failed to open external URL: ${it.javaClass.simpleName}")
+                }
+            }
+        }
 
         @JavascriptInterface
         fun setThemeMode(light: Boolean) {
@@ -405,9 +428,12 @@ private fun PipTraderWebHostScreen(
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
                 setBackgroundColor(Color.parseColor("#0A0D14"))
+                @Suppress("DEPRECATION")
                 settings.apply {
                     javaScriptEnabled = true
+                    cacheMode = WebSettings.LOAD_DEFAULT
                     domStorageEnabled = true
+                    databaseEnabled = true
                     allowFileAccess = false
                     allowContentAccess = true
                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -415,19 +441,21 @@ private fun PipTraderWebHostScreen(
                     loadWithOverviewMode = true
                 }
                 addJavascriptInterface(jsBridge, "AndroidAiBridge")
+                var fellBackToOffline = false
                 webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(
                         view: WebView?,
                         request: WebResourceRequest?
                     ): WebResourceResponse? {
                         val url = request?.url ?: return null
-                        if (url.host != "piptrader.local") return null
+                        if (url.host != LOCAL_FALLBACK_HOST) return null
                         val assetName = when (url.path) {
                             "/appConfig.js" -> "appConfig.js"
                             "/brokerAdapter.js" -> "brokerAdapter.js"
                             "/apiVaultManager.js" -> "apiVaultManager.js"
                             "/backtestEngine.js" -> "backtestEngine.js"
                             "/landingPage.js" -> "landingPage.js"
+                            "/updateBanner.js" -> "updateBanner.js"
                             else -> return null
                         }
                         return try {
@@ -446,7 +474,40 @@ private fun PipTraderWebHostScreen(
                         view: WebView?,
                         request: WebResourceRequest?
                     ): Boolean {
-                        return request?.url?.host != "piptrader.local"
+                        val uri = request?.url ?: return true
+                        val host = uri.host.orEmpty().lowercase()
+                        if (uri.scheme.equals("https", ignoreCase = true) &&
+                            (host == LIVE_OTA_HOST || host == LOCAL_FALLBACK_HOST)
+                        ) {
+                            return false
+                        }
+                        if (uri.scheme.equals("https", ignoreCase = true) &&
+                            (host == "github.com" || host == "objects.githubusercontent.com")
+                        ) {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            }
+                        }
+                        return true
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        error: WebResourceError?
+                    ) {
+                        super.onReceivedError(view, request, error)
+                        if (request?.isForMainFrame == true && !fellBackToOffline) {
+                            fellBackToOffline = true
+                            Log.w(WEB_TAG, "Live OTA URL unreachable; loading bundled offline fallback.")
+                            view?.loadDataWithBaseURL(
+                                "https://$LOCAL_FALLBACK_HOST/",
+                                htmlContent,
+                                "text/html",
+                                "UTF-8",
+                                null
+                            )
+                        }
                     }
                 }
                 webChromeClient = object : WebChromeClient() {
@@ -460,13 +521,7 @@ private fun PipTraderWebHostScreen(
                         return true
                     }
                 }
-                loadDataWithBaseURL(
-                    "https://piptrader.local/",
-                    htmlContent,
-                    "text/html",
-                    "UTF-8",
-                    null
-                )
+                loadUrl(LIVE_OTA_APP_URL)
             }
         }
 
