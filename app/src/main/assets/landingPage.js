@@ -51,7 +51,27 @@
         return false;
     }
 
-    // Immediately bypass when running inside the installed Android APK / TWA / PWA
+    // Register lightweight PWA Service Worker on web browsers (skip inside native Android APK)
+    (function registerPwaServiceWorker() {
+        var isNative = Boolean(
+            window.__PIPTRADER_NATIVE_APK__ === true ||
+            (window.AndroidAiBridge && typeof window.AndroidAiBridge.isNativeApk === 'function' && window.AndroidAiBridge.isNativeApk() === true)
+        );
+        if (!isNative && 'serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
+            window.addEventListener('load', function () {
+                navigator.serviceWorker.register('./sw.js').catch(function () {});
+            });
+        }
+    })();
+
+    // Capture browser's beforeinstallprompt early so Windows/Desktop install button is always ready
+    var deferredInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', function (event) {
+        event.preventDefault();
+        deferredInstallPrompt = event;
+    });
+
+    // Immediately bypass when running inside the installed Android APK / TWA / Desktop PWA
     if (isInstalledAppOrBypass()) {
         return;
     }
@@ -195,7 +215,11 @@
         '      <div class="lp-cta-row">',
         '        <button type="button" id="lp-download-btn" class="lp-btn-primary">',
         '          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" x2="12" y1="15" y2="3"></line></svg>',
-        '          <span>Download Mobile App</span>',
+        '          <span>Download Mobile App (APK)</span>',
+        '        </button>',
+        '        <button type="button" id="lp-install-pc-btn" class="lp-btn-secondary" style="border-color:rgba(0,229,255,0.45);color:#00e5ff;">',
+        '          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>',
+        '          <span>Install PC App (Windows / Desktop)</span>',
         '        </button>',
         '        <button type="button" id="lp-open-web-btn" class="lp-btn-secondary">',
         '          <span>Open Web App</span>',
@@ -264,7 +288,33 @@
         }
     }
 
+    function handleInstallPcClick() {
+        var noticeEl = shadow.getElementById('lp-download-notice');
+        if (deferredInstallPrompt) {
+            deferredInstallPrompt.prompt();
+            if (deferredInstallPrompt.userChoice && typeof deferredInstallPrompt.userChoice.then === 'function') {
+                deferredInstallPrompt.userChoice.then(function () {
+                    deferredInstallPrompt = null;
+                });
+            } else {
+                deferredInstallPrompt = null;
+            }
+        } else {
+            noticeEl.textContent = "Click the Install icon (\u2295) in your browser's address bar to install on PC.";
+            noticeEl.style.display = 'block';
+        }
+    }
+
+    var installPcBtn = shadow.getElementById('lp-install-pc-btn');
+    window.addEventListener('appinstalled', function () {
+        deferredInstallPrompt = null;
+        if (installPcBtn) installPcBtn.style.display = 'none';
+        var noticeEl = shadow.getElementById('lp-download-notice');
+        if (noticeEl) noticeEl.style.display = 'none';
+    });
+
     shadow.getElementById('lp-download-btn').addEventListener('click', handleDownloadClick);
+    if (installPcBtn) installPcBtn.addEventListener('click', handleInstallPcClick);
     shadow.getElementById('lp-open-web-btn').addEventListener('click', enterTradingApp);
     shadow.getElementById('lp-nav-open').addEventListener('click', enterTradingApp);
 

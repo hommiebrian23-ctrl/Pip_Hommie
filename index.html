@@ -3,7 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#00e5ff" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <title>Pip Hommie — Mobile MT5 Scalping Robot</title>
+  <script>
+    (function bypassWhenStandalone() {
+      try {
+        var params = new URLSearchParams(window.location.search || '');
+        var isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+        if (params.get('landing') !== 'true' && (isStandalone || params.get('app') === 'true')) {
+          window.location.replace('./app/src/main/assets/index.html?app=true');
+        }
+      } catch (_) {}
+    })();
+  </script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body { background: #070b14; color: #e2e8f0; line-height: 1.6; padding: 24px 16px; display: flex; justify-content: center; }
@@ -12,8 +27,12 @@
     h1 { font-size: 2.2rem; font-weight: 800; color: #ffffff; margin-bottom: 12px; }
     .subtitle { color: #94a3b8; font-size: 1.05rem; margin-bottom: 28px; }
     .cta-box { background: #0f172a; border: 1px solid #1e293b; border-radius: 16px; padding: 24px; text-align: center; margin-bottom: 28px; }
-    .btn { display: inline-block; background: linear-gradient(90deg, #00e5ff, #00ff88); color: #041019; font-weight: 800; text-decoration: none; padding: 14px 28px; border-radius: 12px; font-size: 1.05rem; transition: opacity 0.2s; }
+    .cta-actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-items: center; }
+    .btn { display: inline-block; background: linear-gradient(90deg, #00e5ff, #00ff88); color: #041019; font-weight: 800; text-decoration: none; padding: 14px 24px; border-radius: 12px; font-size: 1rem; transition: opacity 0.2s; border: none; cursor: pointer; }
     .btn:hover { opacity: 0.9; }
+    .btn-pc { display: inline-block; background: #1e293b; color: #00e5ff; border: 1px solid rgba(0, 229, 255, 0.45); font-weight: 800; padding: 14px 22px; border-radius: 12px; font-size: 1rem; cursor: pointer; transition: border-color 0.2s, background 0.2s; }
+    .btn-pc:hover { border-color: #00e5ff; background: #263449; }
+    .pc-tip { display: none; margin-top: 12px; font-size: 0.86rem; color: #00e5ff; background: rgba(0, 229, 255, 0.08); border: 1px solid rgba(0, 229, 255, 0.28); border-radius: 10px; padding: 8px 12px; }
     .note { font-size: 0.85rem; color: #94a3b8; margin-top: 12px; }
     .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 16px; padding: 22px; margin-bottom: 18px; }
     .card h2 { font-size: 1.2rem; color: #00e5ff; margin-bottom: 12px; }
@@ -29,10 +48,16 @@
     <p class="subtitle">Automated mobile scalping built for fast execution on MetaTrader 5 accounts. Download the Android app, connect your MT5 account, and let the engine run.</p>
 
     <div class="cta-box">
-      <a class="btn" href="https://github.com/hommiebrian23-ctrl/Pip_Hommie/releases/latest/download/Pip_Hommie.apk">
-        ⬇ Download Mobile App (APK)
-      </a>
-      <p class="note">Android APK • Always downloads the latest release</p>
+      <div class="cta-actions">
+        <a class="btn" href="https://github.com/hommiebrian23-ctrl/Pip_Hommie/releases/latest/download/Pip_Hommie.apk">
+          ⬇ Download Mobile App (APK)
+        </a>
+        <button type="button" id="install-pc-btn" class="btn-pc">
+          💻 Install PC App (Windows / Desktop)
+        </button>
+      </div>
+      <div id="pc-install-tip" class="pc-tip"></div>
+      <p class="note">Android APK • Windows / Desktop PWA • Always latest release</p>
     </div>
 
     <div class="card">
@@ -50,5 +75,47 @@
       </ol>
     </div>
   </div>
+  <script>
+    (function initDesktopPwaInstall() {
+      var deferredPrompt = null;
+      var installBtn = document.getElementById('install-pc-btn');
+      var tipEl = document.getElementById('pc-install-tip');
+
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('./sw.js').catch(function () {});
+        });
+      }
+
+      window.addEventListener('beforeinstallprompt', function (event) {
+        event.preventDefault();
+        deferredPrompt = event;
+      });
+
+      window.addEventListener('appinstalled', function () {
+        deferredPrompt = null;
+        if (installBtn) installBtn.style.display = 'none';
+        if (tipEl) tipEl.style.display = 'none';
+      });
+
+      if (installBtn) {
+        installBtn.addEventListener('click', function () {
+          if (deferredPrompt) {
+            deferredPrompt.prompt();
+            if (deferredPrompt.userChoice && typeof deferredPrompt.userChoice.then === 'function') {
+              deferredPrompt.userChoice.then(function () {
+                deferredPrompt = null;
+              });
+            } else {
+              deferredPrompt = null;
+            }
+          } else if (tipEl) {
+            tipEl.textContent = "Click the Install icon (\u2295) in your browser's address bar to install on PC.";
+            tipEl.style.display = 'block';
+          }
+        });
+      }
+    })();
+  </script>
 </body>
 </html>
