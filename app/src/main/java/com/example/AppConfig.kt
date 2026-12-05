@@ -23,7 +23,7 @@ internal object AppConfig {
     val tickerAllApiKey: String
         get() {
             val raw = BuildConfig.TICKERALL_API_KEY.trim()
-            return if (raw.isEmpty() || raw == PLACEHOLDER_TICKERALL_KEY) "" else raw
+            return if (raw.isEmpty() || raw == PLACEHOLDER_TICKERALL_KEY || raw.startsWith("PASTE_")) "" else raw
         }
 
     private val appAccessPassword: String

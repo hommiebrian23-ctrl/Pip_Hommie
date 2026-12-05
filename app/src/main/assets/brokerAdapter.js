@@ -969,13 +969,39 @@
 
         function authHeaders(withIdempotency) {
             var h = {
-                'Authorization': 'Bearer ' + apiKey,
+                'Authorization': 'Bearer ' + String(apiKey || '').trim(),
                 'Content-Type': 'application/json'
             };
             if (withIdempotency) {
                 h['Idempotency-Key'] = generateIdempotencyKey();
             }
             return h;
+        }
+
+        function formatHttpError(res) {
+            var rawText = String((res && res.text) || '').trim();
+            var data = parseJsonSafe(rawText);
+            var detail = '';
+            if (data && typeof data === 'object') {
+                if (typeof data.message === 'string' && data.message.trim()) {
+                    detail = data.message.trim();
+                } else if (typeof data.error === 'string' && data.error.trim()) {
+                    detail = data.error.trim();
+                } else if (data.error && typeof data.error === 'object') {
+                    detail = data.error.message || data.error.detail || JSON.stringify(data.error);
+                } else if (typeof data.detail === 'string' && data.detail.trim()) {
+                    detail = data.detail.trim();
+                } else if (Array.isArray(data.detail)) {
+                    detail = JSON.stringify(data.detail);
+                } else if (rawText) {
+                    detail = rawText;
+                }
+            } else if (rawText) {
+                detail = rawText;
+            }
+            return detail
+                ? 'HTTP ' + res.status + ': ' + detail
+                : 'HTTP ' + res.status + ' (empty response)';
         }
 
         function closeStreamAndPoll() {
@@ -1000,35 +1026,39 @@
                 } catch (e) {
                     return Promise.reject(e);
                 }
-                apiKey = String(rawKey).trim();
+                apiKey = String(rawKey || '').trim();
                 var server = String(cfg.serverName || '').trim();
-                var account = String(cfg.accountNumber || cfg.login || '').trim();
+                var accountRaw = String(cfg.accountNumber || cfg.login || '').trim();
+                var accountNum = Number(accountRaw);
                 var password = String(cfg.mt5Password || cfg.password || '');
                 var mode = cfg.mode === 'Live' ? 'Live' : 'Demo';
 
-                if (!apiKey) {
-                    return Promise.reject(new Error('Trading bridge is temporarily unavailable. Please try again shortly.'));
+                if (!apiKey || apiKey.indexOf('PASTE_') === 0) {
+                    return Promise.reject(new Error('API Key not configured in appConfig.ts'));
                 }
-                if (!server || !account || !password) {
+                if (!server || !accountRaw || !password) {
                     return Promise.reject(new Error('Enter your MT5 Broker Server, Account Number, and MT5 Master Password.'));
+                }
+                if (!Number.isInteger(accountNum) || accountNum <= 0) {
+                    return Promise.reject(new Error('MT5 Account Number must be a valid integer (digits only).'));
                 }
 
                 return httpRequest('POST', baseUrl + '/v1/sessions', authHeaders(false), {
                     broker: 'mt5',
                     server: server,
-                    account: account,
+                    account: accountNum,
                     password: password,
-                    mode: mode
+                    terminalType: 'MOBILE'
                 }).then(function (res) {
                     var data = parseJsonSafe(res.text) || {};
                     if (!res.ok) {
-                        throw new Error(data.error || data.message || data.detail || ('MT5 session rejected (HTTP ' + res.status + ')'));
+                        throw new Error(formatHttpError(res));
                     }
                     var sessionObj = data.session || data.data || data;
                     accountId = String(
                         sessionObj.accountId || sessionObj.account_id ||
                         data.accountId || data.account_id ||
-                        sessionObj.id || data.id || account
+                        sessionObj.id || data.id || accountRaw
                     );
                     sessionId = String(sessionObj.sessionId || sessionObj.session_id || data.sessionId || sessionObj.id || '');
                     var bal = Number(sessionObj.balance != null ? sessionObj.balance : (data.balance || 0));
@@ -1060,7 +1090,7 @@
                     .then(function (res) {
                         var data = parseJsonSafe(res.text) || {};
                         if (!res.ok) {
-                            throw new Error(data.error || data.message || ('Could not fetch broker symbols (HTTP ' + res.status + ')'));
+                            throw new Error(formatHttpError(res));
                         }
                         var items = Array.isArray(data) ? data : (data.symbols || data.data || data.instruments || []);
                         return items.map(function (s) {
@@ -1204,7 +1234,7 @@
                 ).then(function (res) {
                     var data = parseJsonSafe(res.text) || {};
                     if (!res.ok) {
-                        throw new Error(data.error || data.message || data.detail || ('Order rejected (HTTP ' + res.status + ')'));
+                        throw new Error(formatHttpError(res));
                     }
                     var ord = data.order || data.data || data;
                     var ticket = ord.ticket || ord.ticketId || ord.orderId || ord.positionId || ord.id || String(Date.now());
@@ -1232,7 +1262,7 @@
                     .then(function (res) {
                         var data = parseJsonSafe(res.text) || {};
                         if (!res.ok) {
-                            throw new Error(data.error || data.message || ('Close failed (HTTP ' + res.status + ')'));
+                            throw new Error(formatHttpError(res));
                         }
                         var pos = data.position || data.data || data;
                         return {
@@ -1307,7 +1337,7 @@
                 ).then(function (res) {
                     var data = parseJsonSafe(res.text) || {};
                     if (!res.ok) {
-                        throw new Error(data.error || data.message || ('Historical candles error (HTTP ' + res.status + ')'));
+                        throw new Error(formatHttpError(res));
                     }
                     var rawList = Array.isArray(data) ? data : (data.candles || data.data || data.bars || []);
                     return normalizeCandles(rawList);

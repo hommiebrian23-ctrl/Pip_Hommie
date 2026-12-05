@@ -66,10 +66,10 @@
         var bridge = nativeBridge();
         if (bridge && typeof bridge.getTickerAllApiKey === 'function') {
             var nativeKey = String(bridge.getTickerAllApiKey() || '').trim();
-            if (nativeKey && nativeKey !== PLACEHOLDER_KEY) return nativeKey;
+            if (nativeKey && nativeKey !== PLACEHOLDER_KEY && nativeKey.indexOf('PASTE_') !== 0) return nativeKey;
         }
         var localKey = String(TICKERALL_API_KEY || '').trim();
-        return (localKey && localKey !== PLACEHOLDER_KEY) ? localKey : '';
+        return (localKey && localKey !== PLACEHOLDER_KEY && localKey.indexOf('PASTE_') !== 0) ? localKey : '';
     }
 
     function resolveLocalPassword() {
