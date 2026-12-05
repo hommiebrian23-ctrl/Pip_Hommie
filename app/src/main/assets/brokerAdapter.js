@@ -941,41 +941,79 @@
     }
 
     // =========================================================================
-    // PROVIDER 0: TICKERALL MULTI-BROKER MT5 API (PRIMARY)
+    // PROVIDER 0: TICKERALL MULTI-BROKER MT5 API (PRIMARY, HIDDEN CONFIG)
     // =========================================================================
+    function generateIdempotencyKey() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+        }
+        var bytes = new Uint8Array(16);
+        if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+            window.crypto.getRandomValues(bytes);
+        } else {
+            for (var i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+        }
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        var hex = Array.from(bytes).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+        return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' + hex.slice(16, 20) + '-' + hex.slice(20);
+    }
+
     function createTickerAllProvider() {
         var baseUrl = 'https://api.tickerall.com';
         var apiKey = '';
         var accountId = '';
         var sessionId = '';
         var pollTimer = null;
+        var streamWs = null;
 
-        function authHeaders() {
-            return {
+        function authHeaders(withIdempotency) {
+            var h = {
                 'Authorization': 'Bearer ' + apiKey,
                 'Content-Type': 'application/json'
             };
+            if (withIdempotency) {
+                h['Idempotency-Key'] = generateIdempotencyKey();
+            }
+            return h;
+        }
+
+        function closeStreamAndPoll() {
+            if (pollTimer) clearInterval(pollTimer);
+            pollTimer = null;
+            if (streamWs) {
+                try { streamWs.onclose = null; streamWs.onerror = null; streamWs.close(); } catch (_) {}
+            }
+            streamWs = null;
         }
 
         return {
             connect: function (cfg) {
+                var appCfg = window.PipTraderConfig;
+                var rawBase = (appCfg && typeof appCfg.getTickerAllBaseUrl === 'function' && appCfg.getTickerAllBaseUrl()) ||
+                    cfg.apiBaseUrl || 'https://api.tickerall.com';
+                var rawKey = (appCfg && typeof appCfg.getTickerAllApiKey === 'function' && appCfg.getTickerAllApiKey()) ||
+                    cfg.apiKey || '';
+
                 try {
-                    baseUrl = validateHttpsUrl(cfg.apiBaseUrl || cfg.bridgeUrl || 'https://api.tickerall.com');
+                    baseUrl = validateHttpsUrl(rawBase);
                 } catch (e) {
                     return Promise.reject(e);
                 }
-                apiKey = String(cfg.apiKey || cfg.middlewareApiKey || '').trim();
+                apiKey = String(rawKey).trim();
                 var server = String(cfg.serverName || '').trim();
                 var account = String(cfg.accountNumber || cfg.login || '').trim();
                 var password = String(cfg.mt5Password || cfg.password || '');
                 var mode = cfg.mode === 'Live' ? 'Live' : 'Demo';
 
-                if (!apiKey) return Promise.reject(new Error('TickerAll API Key is required.'));
+                if (!apiKey) {
+                    return Promise.reject(new Error('Trading service key is not configured yet. Set TICKERALL_API_KEY in AI Studio Secrets or appConfig.js.'));
+                }
                 if (!server || !account || !password) {
-                    return Promise.reject(new Error('MT5 Broker Server Name, Account Number, and MT5 Password are required.'));
+                    return Promise.reject(new Error('Enter your MT5 Broker Server, Account Number, and MT5 Master Password.'));
                 }
 
-                return httpRequest('POST', baseUrl + '/v1/sessions', authHeaders(), {
+                return httpRequest('POST', baseUrl + '/v1/sessions', authHeaders(false), {
                     broker: 'mt5',
                     server: server,
                     account: account,
@@ -984,7 +1022,7 @@
                 }).then(function (res) {
                     var data = parseJsonSafe(res.text) || {};
                     if (!res.ok) {
-                        throw new Error(data.error || data.message || data.detail || ('TickerAll rejected MT5 session (HTTP ' + res.status + ')'));
+                        throw new Error(data.error || data.message || data.detail || ('MT5 session rejected (HTTP ' + res.status + ')'));
                     }
                     var sessionObj = data.session || data.data || data;
                     accountId = String(
@@ -996,7 +1034,7 @@
                     var bal = Number(sessionObj.balance != null ? sessionObj.balance : (data.balance || 0));
                     var eq = Number(sessionObj.equity != null ? sessionObj.equity : (data.equity != null ? data.equity : bal));
                     return {
-                        provider: 'TickerAll MT5',
+                        provider: 'MT5 Live Bridge',
                         accountId: accountId,
                         currency: sessionObj.currency || data.currency || 'USD',
                         balance: bal,
@@ -1008,10 +1046,9 @@
             },
 
             disconnect: function () {
-                if (pollTimer) clearInterval(pollTimer);
-                pollTimer = null;
+                closeStreamAndPoll();
                 if (baseUrl && apiKey && sessionId) {
-                    httpRequest('DELETE', baseUrl + '/v1/sessions/' + encodeURIComponent(sessionId), authHeaders(), null).catch(function () {});
+                    httpRequest('DELETE', baseUrl + '/v1/sessions/' + encodeURIComponent(sessionId), authHeaders(false), null).catch(function () {});
                 }
                 apiKey = '';
                 accountId = '';
@@ -1019,11 +1056,11 @@
             },
 
             getAvailableSymbols: function () {
-                return httpRequest('GET', baseUrl + '/v1/accounts/' + encodeURIComponent(accountId) + '/symbols', authHeaders(), null)
+                return httpRequest('GET', baseUrl + '/v1/accounts/' + encodeURIComponent(accountId) + '/symbols', authHeaders(false), null)
                     .then(function (res) {
                         var data = parseJsonSafe(res.text) || {};
                         if (!res.ok) {
-                            throw new Error(data.error || data.message || ('TickerAll symbols error (HTTP ' + res.status + ')'));
+                            throw new Error(data.error || data.message || ('Could not fetch broker symbols (HTTP ' + res.status + ')'));
                         }
                         var items = Array.isArray(data) ? data : (data.symbols || data.data || data.instruments || []);
                         return items.map(function (s) {
@@ -1051,7 +1088,8 @@
             },
 
             subscribeTicks: function (symbolCode, onTick) {
-                if (pollTimer) clearInterval(pollTimer);
+                closeStreamAndPoll();
+
                 function emitQuote(bid, ask) {
                     var meta = inferDecimalsAndPip(symbolCode, bid);
                     onTick({
@@ -1062,48 +1100,90 @@
                         timestamp: Date.now()
                     });
                 }
-                function fetchOnce() {
-                    httpRequest(
-                        'GET',
-                        baseUrl + '/v1/accounts/' + encodeURIComponent(accountId) + '/quotes?symbol=' + encodeURIComponent(symbolCode),
-                        authHeaders(),
-                        null
-                    ).then(function (res) {
-                        if (res.ok) {
-                            var q = parseJsonSafe(res.text) || {};
-                            var payload = q.quote || q.data || q;
-                            var bid = Number(payload.bid || payload.price || 0);
-                            var ask = Number(payload.ask || bid);
-                            if (bid > 0) {
-                                emitQuote(bid, ask);
-                                return;
-                            }
-                        }
-                        // Fallback to latest M1 candle close when quote endpoint isn't enabled
-                        return httpRequest(
+
+                function startFallbackPoll() {
+                    if (pollTimer) return;
+                    function fetchOnce() {
+                        httpRequest(
                             'GET',
-                            baseUrl + '/v1/accounts/' + encodeURIComponent(accountId) + '/candles?symbol=' + encodeURIComponent(symbolCode) + '&timeframe=M1&hours=1',
-                            authHeaders(),
+                            baseUrl + '/v1/accounts/' + encodeURIComponent(accountId) + '/quotes?symbol=' + encodeURIComponent(symbolCode),
+                            authHeaders(false),
                             null
-                        ).then(function (cRes) {
-                            if (!cRes.ok) return;
-                            var cData = parseJsonSafe(cRes.text) || {};
-                            var candles = normalizeCandles(Array.isArray(cData) ? cData : (cData.candles || cData.data || []));
-                            if (candles.length) {
-                                var last = candles[candles.length - 1];
-                                emitQuote(last.close, last.close);
+                        ).then(function (res) {
+                            if (res.ok) {
+                                var q = parseJsonSafe(res.text) || {};
+                                var payload = q.quote || q.data || q;
+                                var bid = Number(payload.bid || payload.price || 0);
+                                var ask = Number(payload.ask || bid);
+                                if (bid > 0) {
+                                    emitQuote(bid, ask);
+                                    return;
+                                }
                             }
-                        });
-                    }).catch(function () {});
+                            return httpRequest(
+                                'GET',
+                                baseUrl + '/v1/accounts/' + encodeURIComponent(accountId) + '/candles?symbol=' + encodeURIComponent(symbolCode) + '&timeframe=M1&hours=1',
+                                authHeaders(false),
+                                null
+                            ).then(function (cRes) {
+                                if (!cRes.ok) return;
+                                var cData = parseJsonSafe(cRes.text) || {};
+                                var candles = normalizeCandles(Array.isArray(cData) ? cData : (cData.candles || cData.data || []));
+                                if (candles.length) {
+                                    var last = candles[candles.length - 1];
+                                    emitQuote(last.close, last.close);
+                                }
+                            });
+                        }).catch(function () {});
+                    }
+                    fetchOnce();
+                    pollTimer = setInterval(fetchOnce, 2500);
                 }
-                fetchOnce();
-                pollTimer = setInterval(fetchOnce, 2000);
+
+                // Primary: Live WebSocket stream wss://api.tickerall.com/v1/stream?token=...
+                try {
+                    var wsBase = baseUrl.replace(/^https:/i, 'wss:');
+                    var wsUrl = wsBase + '/v1/stream?token=' + encodeURIComponent(apiKey) +
+                        '&accountId=' + encodeURIComponent(accountId) +
+                        '&symbol=' + encodeURIComponent(symbolCode);
+                    streamWs = new WebSocket(wsUrl);
+                    streamWs.onopen = function () {
+                        try {
+                            streamWs.send(JSON.stringify({
+                                action: 'subscribe',
+                                type: 'subscribe',
+                                accountId: accountId,
+                                symbol: symbolCode
+                            }));
+                        } catch (_) {}
+                    };
+                    streamWs.onmessage = function (ev) {
+                        var msg = parseJsonSafe(ev.data);
+                        if (!msg) return;
+                        var tick = msg.tick || msg.quote || msg.data || msg;
+                        var tickSym = tick.symbol || msg.symbol;
+                        if (tickSym && tickSym !== symbolCode) return;
+                        var bid = Number(tick.bid || tick.price || tick.close || 0);
+                        var ask = Number(tick.ask || bid);
+                        if (bid > 0) {
+                            emitQuote(bid, ask);
+                        }
+                    };
+                    streamWs.onerror = function () {
+                        startFallbackPoll();
+                    };
+                    streamWs.onclose = function () {
+                        if (apiKey && accountId) startFallbackPoll();
+                    };
+                } catch (_) {
+                    startFallbackPoll();
+                }
+
                 return Promise.resolve();
             },
 
             unsubscribeTicks: function () {
-                if (pollTimer) clearInterval(pollTimer);
-                pollTimer = null;
+                closeStreamAndPoll();
             },
 
             placeOrder: function (order) {
@@ -1119,12 +1199,12 @@
                 return httpRequest(
                     'POST',
                     baseUrl + '/v1/accounts/' + encodeURIComponent(accountId) + '/orders',
-                    authHeaders(),
+                    authHeaders(true),
                     body
                 ).then(function (res) {
                     var data = parseJsonSafe(res.text) || {};
                     if (!res.ok) {
-                        throw new Error(data.error || data.message || data.detail || ('TickerAll order rejected (HTTP ' + res.status + ')'));
+                        throw new Error(data.error || data.message || data.detail || ('Order rejected (HTTP ' + res.status + ')'));
                     }
                     var ord = data.order || data.data || data;
                     var ticket = ord.ticket || ord.ticketId || ord.orderId || ord.positionId || ord.id || String(Date.now());
@@ -1135,31 +1215,31 @@
                         side: order.side,
                         lotSize: order.lotSize,
                         entryPrice: fillPrice,
-                        statusMessage: 'Filled Ticket #' + ticket + ' @ ' + (fillPrice || 'MKT') + ' (TickerAll MT5)'
+                        statusMessage: 'Filled Ticket #' + ticket + ' @ ' + (fillPrice || 'MKT')
                     };
                 });
             },
 
             closePosition: function (ticketId) {
                 var closeUrl = baseUrl + '/v1/accounts/' + encodeURIComponent(accountId) + '/positions/' + encodeURIComponent(ticketId);
-                return httpRequest('DELETE', closeUrl, authHeaders(), null)
+                return httpRequest('DELETE', closeUrl, authHeaders(true), null)
                     .then(function (res) {
                         if (res.status === 404 || res.status === 405) {
-                            return httpRequest('POST', closeUrl + '/close', authHeaders(), {});
+                            return httpRequest('POST', closeUrl + '/close', authHeaders(true), {});
                         }
                         return res;
                     })
                     .then(function (res) {
                         var data = parseJsonSafe(res.text) || {};
                         if (!res.ok) {
-                            throw new Error(data.error || data.message || ('TickerAll close failed (HTTP ' + res.status + ')'));
+                            throw new Error(data.error || data.message || ('Close failed (HTTP ' + res.status + ')'));
                         }
                         var pos = data.position || data.data || data;
                         return {
                             ticketId: String(ticketId),
                             realizedPnl: Number(pos.profit || pos.realizedPnl || pos.pnl || 0),
                             closePrice: Number(pos.closePrice || pos.price || 0),
-                            statusMessage: 'Closed Ticket #' + ticketId + ' on TickerAll MT5'
+                            statusMessage: 'Closed Ticket #' + ticketId
                         };
                     });
             },
@@ -1168,7 +1248,7 @@
                 return httpRequest(
                     'GET',
                     baseUrl + '/v1/accounts/' + encodeURIComponent(accountId) + '/positions',
-                    authHeaders(),
+                    authHeaders(false),
                     null
                 ).then(function (res) {
                     var data = parseJsonSafe(res.text) || {};
@@ -1191,11 +1271,11 @@
                 return httpRequest(
                     'GET',
                     baseUrl + '/v1/accounts/' + encodeURIComponent(accountId) + '/account',
-                    authHeaders(),
+                    authHeaders(false),
                     null
                 ).then(function (res) {
                     if (res.status === 404) {
-                        return httpRequest('GET', baseUrl + '/v1/accounts/' + encodeURIComponent(accountId), authHeaders(), null);
+                        return httpRequest('GET', baseUrl + '/v1/accounts/' + encodeURIComponent(accountId), authHeaders(false), null);
                     }
                     return res;
                 }).then(function (res) {
@@ -1222,12 +1302,12 @@
                 return httpRequest(
                     'GET',
                     baseUrl + '/v1/accounts/' + encodeURIComponent(accountId) + '/candles?' + qs,
-                    authHeaders(),
+                    authHeaders(false),
                     null
                 ).then(function (res) {
                     var data = parseJsonSafe(res.text) || {};
                     if (!res.ok) {
-                        throw new Error(data.error || data.message || ('TickerAll candles error (HTTP ' + res.status + ')'));
+                        throw new Error(data.error || data.message || ('Historical candles error (HTTP ' + res.status + ')'));
                     }
                     var rawList = Array.isArray(data) ? data : (data.candles || data.data || data.bars || []);
                     return normalizeCandles(rawList);
@@ -1481,18 +1561,7 @@
             availableSymbols = [];
             latestQuotes = {};
 
-            var cfg = window.PipTraderConfig;
-            var effectiveParams = Object.assign({}, params || {});
-            if (cfg && cfg.isBackendMiddlewareMode()) {
-                var mw = cfg.getBackendMiddlewareConfig();
-                if (!mw.url) {
-                    return Promise.reject(new Error('Backend middleware URL is not configured in appConfig.js.'));
-                }
-                effectiveParams.apiType = 'mt5_bridge';
-                effectiveParams.bridgeUrl = mw.url;
-                effectiveParams.middlewareApiKey = mw.apiKey;
-            }
-
+            var effectiveParams = Object.assign({ apiType: 'tickerall' }, params || {});
             var provider = selectProvider(effectiveParams.apiType);
             return provider.connect(effectiveParams).then(function (info) {
                 activeProvider = provider;

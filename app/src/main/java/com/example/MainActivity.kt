@@ -209,6 +209,21 @@ class MainActivity : ComponentActivity() {
         fun isNativeApk(): Boolean = true
 
         @JavascriptInterface
+        fun getTickerAllBaseUrl(): String = AppConfig.tickerAllBaseUrl
+
+        @JavascriptInterface
+        fun getTickerAllApiKey(): String = AppConfig.tickerAllApiKey
+
+        @JavascriptInterface
+        fun hasAppAccessPassword(): Boolean = AppConfig.hasConfiguredAccessPassword()
+
+        @JavascriptInterface
+        fun verifyAppAccessPassword(candidate: String): Boolean = AppConfig.verifyAccessPassword(candidate)
+
+        @JavascriptInterface
+        fun getAppAccessPasswordFingerprint(): String = AppConfig.accessPasswordFingerprint()
+
+        @JavascriptInterface
         fun setThemeMode(light: Boolean) {
             runOnUiThread {
                 isLightTheme = light

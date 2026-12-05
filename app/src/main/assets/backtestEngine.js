@@ -100,7 +100,7 @@
         '    <div id="bt-msg" class="msg"></div>',
 
         '    <div id="bt-disconnected-box" class="hidden" style="margin-bottom:12px;">',
-        '      <button type="button" id="bt-open-api-btn" class="btn-slate">Open API &amp; Bridge Settings to Connect Broker</button>',
+        '      <button type="button" id="bt-open-api-btn" class="btn-slate">Connect MT5 Account</button>',
         '    </div>',
 
         '    <div id="bt-form">',
@@ -257,7 +257,7 @@
         if (!connected) {
             cachedBrokerSymbols = [];
             renderSymbolDropdown('');
-            showMsg('Connect your TickerAll MT5 (or broker) API first so Backtest can load your broker\'s exact symbols and real historical candles.', 'warn');
+            showMsg('Connect your MT5 account first so Backtest can load your broker\'s exact symbols and real historical candles.', 'warn');
             return;
         }
 
