@@ -10,6 +10,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -42,9 +43,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
 import org.json.JSONObject
 
 private const val WEB_TAG = "PipTraderWebHost"
+private const val MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024
+private val ALLOWED_HTTP_METHODS = setOf("GET", "POST", "PUT", "DELETE", "PATCH")
 private val LightCanvas = ComposeColor(0xFFF4F6FB)
 
 class MainActivity : ComponentActivity() {
@@ -131,7 +140,74 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun dispatchHttpResultToJs(
+        requestId: String,
+        status: Int,
+        headersJson: String,
+        bodyText: String,
+        errorMsg: String
+    ) {
+        val safeId = JSONObject.quote(requestId)
+        val safeHeaders = JSONObject.quote(headersJson)
+        val safeBody = JSONObject.quote(bodyText)
+        val safeError = JSONObject.quote(errorMsg)
+        runOnUiThread {
+            webViewRef?.evaluateJavascript(
+                "window.__onAndroidHttpResult && window.__onAndroidHttpResult($safeId, $status, $safeHeaders, $safeBody, $safeError);",
+                null
+            )
+        }
+    }
+
+    private fun isBlockedHostAddress(address: InetAddress): Boolean {
+        if (address.isAnyLocalAddress ||
+            address.isLoopbackAddress ||
+            address.isLinkLocalAddress ||
+            address.isSiteLocalAddress ||
+            address.isMulticastAddress
+        ) {
+            return true
+        }
+        val bytes = address.address
+        if (address is Inet4Address && bytes.size == 4) {
+            val b0 = bytes[0].toInt() and 0xFF
+            val b1 = bytes[1].toInt() and 0xFF
+            // Block 0.0.0.0/8, CGNAT 100.64.0.0/10, and reserved 240.0.0.0/4
+            if (b0 == 0 || (b0 == 100 && b1 in 64..127) || b0 >= 240) {
+                return true
+            }
+        } else if (address is Inet6Address && bytes.size == 16) {
+            val b0 = bytes[0].toInt() and 0xFF
+            // Block Unique Local Addresses fc00::/7
+            if ((b0 and 0xFE) == 0xFC) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun readBoundedBytes(stream: java.io.InputStream): String {
+        val buffer = ByteArray(8192)
+        val out = ByteArrayOutputStream()
+        var total = 0
+        stream.use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > MAX_HTTP_RESPONSE_BYTES) {
+                    throw IllegalStateException("Broker API response exceeded 2MB safety limit.")
+                }
+                out.write(buffer, 0, read)
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
     inner class AndroidAiJsBridge {
+        @JavascriptInterface
+        fun isNativeApk(): Boolean = true
+
         @JavascriptInterface
         fun setThemeMode(light: Boolean) {
             runOnUiThread {
@@ -140,6 +216,91 @@ class MainActivity : ComponentActivity() {
                 webViewRef?.setBackgroundColor(
                     Color.parseColor(if (light) "#F4F6FB" else "#0A0D14")
                 )
+            }
+        }
+
+        @JavascriptInterface
+        fun httpRequest(
+            requestId: String,
+            method: String,
+            url: String,
+            headersJson: String,
+            body: String
+        ) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                var conn: HttpsURLConnection? = null
+                try {
+                    val cleanMethod = method.trim().uppercase()
+                    if (cleanMethod !in ALLOWED_HTTP_METHODS) {
+                        throw IllegalArgumentException("Unsupported HTTP method.")
+                    }
+                    val parsedUrl = URL(url.trim())
+                    if (!parsedUrl.protocol.equals("https", ignoreCase = true)) {
+                        throw IllegalArgumentException("Only HTTPS broker endpoints are permitted.")
+                    }
+                    val host = parsedUrl.host.orEmpty().trim()
+                    if (host.isEmpty() || host.equals("localhost", ignoreCase = true)) {
+                        throw IllegalArgumentException("Invalid or private broker host.")
+                    }
+                    val resolved = InetAddress.getAllByName(host)
+                    if (resolved.isEmpty() || resolved.any { isBlockedHostAddress(it) }) {
+                        throw SecurityException("Connections to private or local network hosts are blocked.")
+                    }
+
+                    conn = (parsedUrl.openConnection() as HttpsURLConnection).apply {
+                        requestMethod = cleanMethod
+                        connectTimeout = 15_000
+                        readTimeout = 15_000
+                        instanceFollowRedirects = false
+                        doInput = true
+                        setRequestProperty("Accept", "application/json")
+                    }
+
+                    if (headersJson.isNotBlank()) {
+                        val hdrObj = JSONObject(headersJson)
+                        val keys = hdrObj.keys()
+                        while (keys.hasNext()) {
+                            val key = keys.next()
+                            val value = hdrObj.optString(key, "")
+                            if (key.isNotBlank() && value.isNotEmpty() && !key.contains("\r") && !key.contains("\n") && !value.contains("\r") && !value.contains("\n")) {
+                                conn.setRequestProperty(key, value)
+                            }
+                        }
+                    }
+
+                    if (body.isNotEmpty() && cleanMethod != "GET") {
+                        conn.doOutput = true
+                        val payloadBytes = body.toByteArray(Charsets.UTF_8)
+                        conn.outputStream.use { os -> os.write(payloadBytes) }
+                    }
+
+                    val status = conn.responseCode
+                    val responseStream = if (status in 200..399) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+                    val responseText = if (responseStream != null) readBoundedBytes(responseStream) else ""
+
+                    val responseHeaders = JSONObject()
+                    conn.headerFields?.forEach { (k, values) ->
+                        if (k != null && !values.isNullOrEmpty()) {
+                            responseHeaders.put(k.lowercase(), values.joinToString(", "))
+                        }
+                    }
+
+                    dispatchHttpResultToJs(requestId, status, responseHeaders.toString(), responseText, "")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Never log request headers or body (may contain API tokens/passwords)
+                    Log.w(WEB_TAG, "Broker HTTPS request failed: ${e.javaClass.simpleName}")
+                    dispatchHttpResultToJs(
+                        requestId,
+                        0,
+                        "{}",
+                        "",
+                        e.localizedMessage ?: "Broker network request failed."
+                    )
+                } finally {
+                    conn?.disconnect()
+                }
             }
         }
 
@@ -240,6 +401,31 @@ private fun PipTraderWebHostScreen(
                 }
                 addJavascriptInterface(jsBridge, "AndroidAiBridge")
                 webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): WebResourceResponse? {
+                        val url = request?.url ?: return null
+                        if (url.host != "piptrader.local") return null
+                        val assetName = when (url.path) {
+                            "/appConfig.js" -> "appConfig.js"
+                            "/brokerAdapter.js" -> "brokerAdapter.js"
+                            "/apiVaultManager.js" -> "apiVaultManager.js"
+                            "/landingPage.js" -> "landingPage.js"
+                            else -> return null
+                        }
+                        return try {
+                            WebResourceResponse(
+                                "application/javascript",
+                                "UTF-8",
+                                context.assets.open(assetName)
+                            )
+                        } catch (e: Exception) {
+                            Log.e(WEB_TAG, "Failed to serve local asset $assetName", e)
+                            null
+                        }
+                    }
+
                     override fun shouldOverrideUrlLoading(
                         view: WebView?,
                         request: WebResourceRequest?
