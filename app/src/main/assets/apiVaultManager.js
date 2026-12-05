@@ -109,11 +109,20 @@
                         verifier: keys.verifier
                     };
                     return saveEncryptedCredentials({
-                        apiType: 'deriv',
+                        apiType: 'tickerall',
                         mode: 'Demo',
+                        apiBaseUrl: 'https://api.tickerall.com',
                         appId: '1089'
                     }).then(function () {
-                        return { created: true, data: { apiType: 'deriv', mode: 'Demo', appId: '1089' } };
+                        return {
+                            created: true,
+                            data: {
+                                apiType: 'tickerall',
+                                mode: 'Demo',
+                                apiBaseUrl: 'https://api.tickerall.com',
+                                appId: '1089'
+                            }
+                        };
                     });
                 });
             }
@@ -180,6 +189,15 @@
     var originalCloseAll = window.closeAllPositions;
     var originalStartEA = window.startScalpingEA;
     var originalToggleMT5 = window.toggleMT5Connection;
+    var originalStartPriceTicker = window.startPriceTicker;
+
+    // Prevent fake random P&L or fake balance ticks whenever a live broker API is connected
+    window.startPriceTicker = function () {
+        if (adapter.isConnected()) return;
+        if (typeof originalStartPriceTicker === 'function') {
+            return originalStartPriceTicker.apply(this, arguments);
+        }
+    };
 
     function safeLog(message, colorClass) {
         if (typeof window.logJournal === 'function') {
@@ -398,6 +416,11 @@
     }
 
     function onBrokerConnected(info) {
+        // Immediately stop any simulated price ticker so no fake balance/P&L updates occur
+        if (typeof eaTickInterval !== 'undefined' && eaTickInterval) {
+            clearInterval(eaTickInterval);
+            eaTickInterval = null;
+        }
         if (typeof mt5Connected !== 'undefined') mt5Connected = true;
         if (typeof connectedBroker !== 'undefined') connectedBroker = info.provider + ' ' + info.mode;
         if (typeof connectedServer !== 'undefined') connectedServer = info.server || info.provider;
@@ -420,6 +443,7 @@
             .then(function (symbols) {
                 populateDynamicBrokerSymbols(symbols);
                 safeLog('[API] Loaded ' + symbols.length + ' live instruments from ' + info.provider + ' (Metals, Forex, Crypto, Indices).', 'text-luminous');
+                window.dispatchEvent(new CustomEvent('piptrader:broker-symbols-updated', { detail: { symbols: symbols, info: info } }));
                 syncBrokerAccountAndPositions();
             })
             .catch(function (err) {
@@ -444,6 +468,7 @@
         restoreDefaultSymbols();
         syncHeaderForLiveApi(null);
         if (typeof window.renderPositions === 'function') window.renderPositions();
+        window.dispatchEvent(new CustomEvent('piptrader:broker-disconnected'));
         safeLog('[API] Disconnected live broker API session.', 'text-amber-400');
         safeToast('Broker API Disconnected');
     }
@@ -598,6 +623,27 @@
         topActions.insertBefore(triggerBtn, topActions.firstChild);
     }
 
+    // Also inject an "API & Bridge Settings" shortcut into the existing Support/Settings dialog
+    var supportDialog = document.querySelector('#support-modal .support-dialog');
+    if (supportDialog && !document.getElementById('pt-settings-api-shortcut')) {
+        var settingsApiBtn = document.createElement('button');
+        settingsApiBtn.id = 'pt-settings-api-shortcut';
+        settingsApiBtn.type = 'button';
+        settingsApiBtn.className = 'luminous-cta';
+        settingsApiBtn.style.cssText = 'width:100%; padding:11px; margin-bottom:10px; font-size:12.5px;';
+        settingsApiBtn.textContent = 'API & Bridge Settings (Password Protected)';
+        settingsApiBtn.addEventListener('click', function () {
+            if (typeof window.toggleSupportModal === 'function') window.toggleSupportModal();
+            openVaultModal();
+        });
+        var closeSupportBtn = supportDialog.querySelector('button.slate-btn');
+        if (closeSupportBtn) {
+            supportDialog.insertBefore(settingsApiBtn, closeSupportBtn);
+        } else {
+            supportDialog.appendChild(settingsApiBtn);
+        }
+    }
+
     var modalHost = document.createElement('div');
     modalHost.id = 'pt-api-vault-host';
     modalHost.style.cssText = 'position:fixed;inset:0;z-index:9990;display:none;';
@@ -632,17 +678,17 @@
         '<div class="ov" id="v-backdrop">',
         '  <div class="sheet">',
         '    <div class="row" style="margin-bottom:4px;">',
-        '      <h3 class="title">Broker API Manager</h3>',
+        '      <h3 class="title">API &amp; Bridge Settings</h3>',
         '      <button type="button" class="close-btn" id="v-close" aria-label="Close">✕</button>',
         '    </div>',
         '    <div id="v-msg" class="msg"></div>',
 
         '    <!-- STEP 1: PER-USER PASSWORD GATE -->',
         '    <div id="v-gate">',
-        '      <p class="sub">Enter your User ID and personal password to unlock or create your encrypted broker API vault. Credentials are isolated per user with AES-256-GCM encryption.</p>',
+        '      <p class="sub">Create or enter your personal password to unlock API &amp; Bridge Settings. Your API key and MT5 credentials are encrypted locally with AES-256-GCM and stay hidden while locked.</p>',
         '      <div class="field"><label class="lbl" for="v-user">User ID / Email</label><input id="v-user" class="inp" type="text" placeholder="e.g. trader1@email.com" autocomplete="username"></div>',
-        '      <div class="field"><label class="lbl" for="v-pass">Vault Password (min 6 chars)</label><input id="v-pass" class="inp" type="password" placeholder="Set or enter your password" autocomplete="current-password"></div>',
-        '      <button type="button" id="v-unlock-btn" class="cta">Unlock Encrypted API Vault</button>',
+        '      <div class="field"><label class="lbl" for="v-pass">Vault Password (min 6 chars)</label><input id="v-pass" class="inp" type="password" placeholder="Create or enter your password" autocomplete="current-password"></div>',
+        '      <button type="button" id="v-unlock-btn" class="cta">Unlock Encrypted API Settings</button>',
         '    </div>',
 
         '    <!-- STEP 2: UNLOCKED BROKER API PANEL -->',
@@ -658,6 +704,7 @@
         '      <div class="field">',
         '        <label class="lbl" for="v-api-type">Broker API Provider</label>',
         '        <select id="v-api-type" class="sel">',
+        '          <option value="tickerall">TickerAll MT5 API (Multi-Broker)</option>',
         '          <option value="deriv">Single-Broker: Deriv WebSocket API</option>',
         '          <option value="capital">Single-Broker: Capital.com API</option>',
         '          <option value="oanda">Single-Broker: OANDA v20 API</option>',
@@ -665,8 +712,17 @@
         '        </select>',
         '      </div>',
 
+        '      <!-- TickerAll MT5 fields -->',
+        '      <div id="fields-tickerall">',
+        '        <div class="field"><label class="lbl">API Base URL</label><input id="f-ta-url" class="inp" type="url" value="https://api.tickerall.com" placeholder="https://api.tickerall.com"></div>',
+        '        <div class="field"><label class="lbl">API Key (Bearer Token)</label><input id="f-ta-key" class="inp" type="password" placeholder="Paste TickerAll API Key"></div>',
+        '        <div class="field"><label class="lbl">MT5 Broker Server Name</label><input id="f-ta-server" class="inp" type="text" placeholder="e.g. Exness-MT5Trial14"></div>',
+        '        <div class="field"><label class="lbl">MT5 Account Number</label><input id="f-ta-account" class="inp" type="text" placeholder="e.g. 10482910"></div>',
+        '        <div class="field"><label class="lbl">MT5 Password</label><input id="f-ta-pass" class="inp" type="password" placeholder="MT5 Demo or Live Password"></div>',
+        '      </div>',
+
         '      <!-- Deriv fields -->',
-        '      <div id="fields-deriv">',
+        '      <div id="fields-deriv" class="hidden">',
         '        <div class="field"><label class="lbl">Deriv API Token</label><input id="f-deriv-token" class="inp" type="password" placeholder="Paste Deriv Demo/Live API Token"></div>',
         '        <div class="field"><label class="lbl">Deriv App ID</label><input id="f-deriv-appid" class="inp" type="text" value="1089" placeholder="1089"></div>',
         '      </div>',
@@ -692,7 +748,7 @@
         '        <div class="field"><label class="lbl">MT5 Password</label><input id="f-mt5-pass" class="inp" type="password" placeholder="MT5 Trader Password"></div>',
         '      </div>',
 
-        '      <button type="button" id="v-connect-btn" class="cta">Save Encrypted &amp; Connect Broker API</button>',
+        '      <button type="button" id="v-connect-btn" class="cta">Save Encrypted &amp; Connect MT5 Session</button>',
         '      <div class="sec-row">',
         '        <button type="button" id="v-disconnect-btn" class="btn-slate">Disconnect API</button>',
         '        <button type="button" id="v-lock-btn" class="btn-slate">Lock Vault</button>',
@@ -719,7 +775,7 @@
 
     function updateProviderFieldVisibility() {
         var type = shadow.getElementById('v-api-type').value;
-        ['deriv', 'capital', 'oanda', 'mt5_bridge'].forEach(function (k) {
+        ['tickerall', 'deriv', 'capital', 'oanda', 'mt5_bridge'].forEach(function (k) {
             shadow.getElementById('fields-' + k).classList.toggle('hidden', k !== type);
         });
     }
@@ -733,38 +789,57 @@
     function hydrateForm(data) {
         if (!data) return;
         setVaultMode(data.mode || 'Demo');
-        shadow.getElementById('v-api-type').value = data.apiType || 'deriv';
+        shadow.getElementById('v-api-type').value = data.apiType || 'tickerall';
         updateProviderFieldVisibility();
+        shadow.getElementById('f-ta-url').value = data.apiBaseUrl || 'https://api.tickerall.com';
+        shadow.getElementById('f-ta-key').value = data.tickerAllApiKey || (data.apiType === 'tickerall' ? (data.apiKey || '') : '');
+        shadow.getElementById('f-ta-server').value = data.tickerAllServer || (data.apiType === 'tickerall' ? (data.serverName || '') : '');
+        shadow.getElementById('f-ta-account').value = data.accountNumber || '';
+        shadow.getElementById('f-ta-pass').value = data.tickerAllPassword || '';
         shadow.getElementById('f-deriv-token').value = data.apiToken || '';
         shadow.getElementById('f-deriv-appid').value = data.appId || '1089';
-        shadow.getElementById('f-cap-key').value = data.apiKey || '';
+        shadow.getElementById('f-cap-key').value = data.capitalApiKey || (data.apiType === 'capital' ? (data.apiKey || '') : '');
         shadow.getElementById('f-cap-id').value = data.identifier || '';
-        shadow.getElementById('f-cap-pass').value = data.password || '';
+        shadow.getElementById('f-cap-pass').value = data.capitalPassword || '';
         shadow.getElementById('f-oanda-token').value = data.accessToken || '';
         shadow.getElementById('f-oanda-acc').value = data.accountId || '';
         shadow.getElementById('f-mt5-url').value = data.bridgeUrl || '';
-        shadow.getElementById('f-mt5-server').value = data.serverName || '';
+        shadow.getElementById('f-mt5-server').value = data.mt5BridgeServer || '';
         shadow.getElementById('f-mt5-login').value = data.login || '';
         shadow.getElementById('f-mt5-pass').value = data.mt5Password || '';
     }
 
     function collectFormData() {
         var type = shadow.getElementById('v-api-type').value;
+        var taKey = shadow.getElementById('f-ta-key').value.trim();
+        var capKey = shadow.getElementById('f-cap-key').value.trim();
+        var taServer = shadow.getElementById('f-ta-server').value.trim();
+        var mt5Server = shadow.getElementById('f-mt5-server').value.trim();
+        var taPass = shadow.getElementById('f-ta-pass').value;
+        var capPass = shadow.getElementById('f-cap-pass').value;
+        var mt5Pass = shadow.getElementById('f-mt5-pass').value;
+
         return {
             apiType: type,
             mode: selectedMode,
+            apiBaseUrl: shadow.getElementById('f-ta-url').value.trim() || 'https://api.tickerall.com',
+            apiKey: type === 'tickerall' ? taKey : capKey,
+            tickerAllApiKey: taKey,
+            capitalApiKey: capKey,
+            serverName: type === 'tickerall' ? taServer : mt5Server,
+            tickerAllServer: taServer,
+            mt5BridgeServer: mt5Server,
+            accountNumber: shadow.getElementById('f-ta-account').value.trim(),
+            tickerAllPassword: taPass,
+            capitalPassword: capPass,
+            mt5Password: type === 'tickerall' ? taPass : mt5Pass,
+            password: type === 'tickerall' ? taPass : (type === 'mt5_bridge' ? mt5Pass : capPass),
             apiToken: shadow.getElementById('f-deriv-token').value.trim(),
             appId: shadow.getElementById('f-deriv-appid').value.trim() || '1089',
-            apiKey: shadow.getElementById('f-cap-key').value.trim(),
             identifier: shadow.getElementById('f-cap-id').value.trim(),
-            password: type === 'mt5_bridge'
-                ? shadow.getElementById('f-mt5-pass').value
-                : shadow.getElementById('f-cap-pass').value,
-            mt5Password: shadow.getElementById('f-mt5-pass').value,
             accessToken: shadow.getElementById('f-oanda-token').value.trim(),
             accountId: shadow.getElementById('f-oanda-acc').value.trim(),
             bridgeUrl: shadow.getElementById('f-mt5-url').value.trim(),
-            serverName: shadow.getElementById('f-mt5-server').value.trim(),
             login: shadow.getElementById('f-mt5-login').value.trim()
         };
     }
@@ -791,6 +866,8 @@
     function closeVaultModal() {
         modalHost.style.display = 'none';
     }
+
+    window.openApiBridgeSettings = openVaultModal;
 
     // Hook Android Back so pressing Back closes the API Vault modal first
     var prevBackHandler = window.handleAndroidBack;
@@ -873,4 +950,23 @@
         refreshVaultView();
         showVaultMsg('Vault locked. Password required to access saved credentials.', 'ok');
     });
+
+    // Post-download first-open password prompt inside installed APK / standalone PWA
+    (function maybePromptFirstInstallSetup() {
+        var isInstalledApp = Boolean(
+            (window.AndroidAiBridge && typeof window.AndroidAiBridge.isNativeApk === 'function' && window.AndroidAiBridge.isNativeApk()) ||
+            (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+        );
+        if (!isInstalledApp) return;
+        try {
+            if (localStorage.getItem('piptrader_setup_prompted') === '1') return;
+            localStorage.setItem('piptrader_setup_prompted', '1');
+            setTimeout(function () {
+                if (!adapter.isConnected()) {
+                    openVaultModal();
+                    showVaultMsg('Welcome! Create your vault password to securely save your TickerAll API Key and MT5 account.', 'ok');
+                }
+            }, 600);
+        } catch (_) {}
+    })();
 })();

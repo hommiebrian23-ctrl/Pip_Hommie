@@ -411,6 +411,7 @@ private fun PipTraderWebHostScreen(
                             "/appConfig.js" -> "appConfig.js"
                             "/brokerAdapter.js" -> "brokerAdapter.js"
                             "/apiVaultManager.js" -> "apiVaultManager.js"
+                            "/backtestEngine.js" -> "backtestEngine.js"
                             "/landingPage.js" -> "landingPage.js"
                             else -> return null
                         }
