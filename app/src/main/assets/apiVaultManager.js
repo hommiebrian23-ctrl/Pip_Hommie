@@ -673,7 +673,7 @@
             appUnlocked = true;
             passInput.value = '';
             refreshModalView();
-            showMsg('Set APP_ACCESS_PASSWORD in AI Studio Secrets or appConfig.js before publishing.', 'ok');
+            showMsg('App unlocked. Enter your MT5 credentials below to connect.', 'ok');
             return;
         }
 

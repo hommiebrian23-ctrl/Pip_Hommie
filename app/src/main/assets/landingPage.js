@@ -259,7 +259,7 @@
             window.open(config.APK_DOWNLOAD_URL, '_blank', 'noopener,noreferrer');
         } else {
             noticeEl.textContent =
-                'APK download link is not configured yet. Update APK_DOWNLOAD_URL in appConfig.js before publishing, or tap "Open Web App" to trade now.';
+                'Mobile app download is currently unavailable. Tap "Open Web App" to trade now.';
             noticeEl.style.display = 'block';
         }
     }

@@ -22,26 +22,69 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Prepare debug keystore
+      - name: Prepare valid debug keystore
         run: |
+          USE_GENERATED=1
           if [ -f debug.keystore.base64 ]; then
-            base64 --decode debug.keystore.base64 > debug.keystore
-          else
-            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore || true
+            # Verify the decoded keystore is valid and its certificate is not future-dated
+            CERT_START=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 "Valid from:" | sed 's/.*Valid from: \(.*\) until:.*/\1/' || true)
+            if [ -n "$CERT_START" ]; then
+              START_EPOCH=$(date -d "$CERT_START" +%s 2>/dev/null || echo 9999999999)
+              NOW_EPOCH=$(date +%s)
+              if [ "$START_EPOCH" -le "$NOW_EPOCH" ]; then
+                USE_GENERATED=0
+              fi
+            fi
+          fi
+          if [ "$USE_GENERATED" -eq 1 ]; then
+            rm -f debug.keystore
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -startdate -365d \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug --no-daemon
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Pip_Hommie.apk
+      - name: Align, Sign (v1+v2+v3), and Verify APK
+        run: |
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
+          RAW_APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$RAW_APK"
+          "$BUILD_TOOLS_DIR/zipalign" -p -f -v 4 "$RAW_APK" Pip_Hommie_aligned.apk
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --ks debug.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --out Pip_Hommie.apk \
+            Pip_Hommie_aligned.apk
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose Pip_Hommie.apk
+          ls -lh Pip_Hommie.apk
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v1.0.0
           name: Pip Hommie v1.0.0
+          draft: false
+          prerelease: false
+          make_latest: true
           files: Pip_Hommie.apk

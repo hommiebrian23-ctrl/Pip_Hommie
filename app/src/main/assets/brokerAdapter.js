@@ -1007,7 +1007,7 @@
                 var mode = cfg.mode === 'Live' ? 'Live' : 'Demo';
 
                 if (!apiKey) {
-                    return Promise.reject(new Error('Trading service key is not configured yet. Set TICKERALL_API_KEY in AI Studio Secrets or appConfig.js.'));
+                    return Promise.reject(new Error('Trading bridge is temporarily unavailable. Please try again shortly.'));
                 }
                 if (!server || !account || !password) {
                     return Promise.reject(new Error('Enter your MT5 Broker Server, Account Number, and MT5 Master Password.'));
