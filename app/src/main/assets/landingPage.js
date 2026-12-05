@@ -37,6 +37,15 @@
             if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) {
                 return true;
             }
+            if (window.matchMedia && window.matchMedia('(display-mode: window-controls-overlay)').matches) {
+                return true;
+            }
+        } catch (_) {}
+
+        try {
+            if (localStorage.getItem('pip_hommie_installed') === 'true') {
+                return true;
+            }
         } catch (_) {}
 
         if (window.navigator && window.navigator.standalone === true) return true;
@@ -308,9 +317,25 @@
     var installPcBtn = shadow.getElementById('lp-install-pc-btn');
     window.addEventListener('appinstalled', function () {
         deferredInstallPrompt = null;
+        try { localStorage.setItem('pip_hommie_installed', 'true'); } catch (_) {}
         if (installPcBtn) installPcBtn.style.display = 'none';
         var noticeEl = shadow.getElementById('lp-download-notice');
         if (noticeEl) noticeEl.style.display = 'none';
+        enterTradingApp();
+    });
+
+    ['(display-mode: standalone)', '(display-mode: window-controls-overlay)'].forEach(function (query) {
+        try {
+            var mq = window.matchMedia && window.matchMedia(query);
+            if (mq && typeof mq.addEventListener === 'function') {
+                mq.addEventListener('change', function (e) {
+                    if (e.matches) {
+                        try { localStorage.setItem('pip_hommie_installed', 'true'); } catch (_) {}
+                        enterTradingApp();
+                    }
+                });
+            }
+        } catch (_) {}
     });
 
     shadow.getElementById('lp-download-btn').addEventListener('click', handleDownloadClick);

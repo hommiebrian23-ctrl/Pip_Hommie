@@ -12,8 +12,16 @@
     (function bypassWhenStandalone() {
       try {
         var params = new URLSearchParams(window.location.search || '');
-        var isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
-        if (params.get('landing') !== 'true' && (isStandalone || params.get('app') === 'true')) {
+        var isStandalone =
+          (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+          (window.matchMedia && window.matchMedia('(display-mode: window-controls-overlay)').matches) ||
+          window.navigator.standalone === true;
+        var isAppParam = params.get('app') === 'true';
+        var isMarkedInstalled = false;
+        try {
+          isMarkedInstalled = localStorage.getItem('pip_hommie_installed') === 'true';
+        } catch (_) {}
+        if (params.get('landing') !== 'true' && (isStandalone || isAppParam || isMarkedInstalled)) {
           window.location.replace('./app/src/main/assets/index.html?app=true');
         }
       } catch (_) {}
@@ -92,10 +100,29 @@
         deferredPrompt = event;
       });
 
+      function switchToTradingApp() {
+        try { localStorage.setItem('pip_hommie_installed', 'true'); } catch (_) {}
+        window.location.replace('./app/src/main/assets/index.html?app=true');
+      }
+
       window.addEventListener('appinstalled', function () {
         deferredPrompt = null;
         if (installBtn) installBtn.style.display = 'none';
         if (tipEl) tipEl.style.display = 'none';
+        switchToTradingApp();
+      });
+
+      ['(display-mode: standalone)', '(display-mode: window-controls-overlay)'].forEach(function (query) {
+        try {
+          var mq = window.matchMedia && window.matchMedia(query);
+          if (mq && typeof mq.addEventListener === 'function') {
+            mq.addEventListener('change', function (e) {
+              if (e.matches) {
+                switchToTradingApp();
+              }
+            });
+          }
+        } catch (_) {}
       });
 
       if (installBtn) {
