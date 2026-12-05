@@ -19,18 +19,18 @@
     var TICKERALL_BASE_URL = 'https://api.tickerall.com';
 
     // 3. Single TickerAll API key used silently in the background:
-    var TICKERALL_API_KEY = 'PASTE_YOUR_TICKERALL_CF_API_KEY_HERE';
+    var TICKERALL_API_KEY = 'cf_api_2e2a3127c6439eb5e136546adeeae88db735bf8c03a07acc7edf317f171eb0c2';
 
     // 4. Personal password required to unlock the mobile app:
-    var APP_ACCESS_PASSWORD = 'PASTE_YOUR_PERSONAL_PASSWORD_HERE';
+    var APP_ACCESS_PASSWORD = '200@Ayobi';
 
     // 5. App version used for OTA update checks and GitHub Releases comparison:
     var APP_VERSION = '1.0.0';
     var GITHUB_RELEASES_API_URL = 'https://api.github.com/repos/hommiebrian23-ctrl/Pip_Hommie/releases/latest';
 
-    var PLACEHOLDER_APK = 'PASTE_YOUR_APK_DOWNLOAD_LINK_HERE';
-    var PLACEHOLDER_KEY = 'PASTE_YOUR_TICKERALL_CF_API_KEY_HERE';
-    var PLACEHOLDER_PASS = 'PASTE_YOUR_PERSONAL_PASSWORD_HERE';
+    var PLACEHOLDER_APK = 'https://github.com/hommiebrian23-ctrl/Pip_Hommie/releases/latest/download/Pip_Hommie.apk';
+    var PLACEHOLDER_KEY = 'cf_api_2e2a3127c6439eb5e136546adeeae88db735bf8c03a07acc7edf317f171eb0c2';
+    var PLACEHOLDER_PASS = '200@Ayobi';
 
     function isValidHttpUrl(url, placeholder) {
         if (!url || typeof url !== 'string' || url === placeholder) return false;
