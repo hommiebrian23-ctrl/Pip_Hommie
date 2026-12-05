@@ -19,9 +19,7 @@
     var adapter = window.PipTraderBrokerAdapter;
     if (!cfg || !adapter) return;
 
-    var UNLOCK_STORAGE_KEY = 'piptrader_unlocked_fp';
     var LAST_MT5_META_KEY = 'piptrader_last_mt5_meta';
-    var appUnlocked = false;
 
     // =========================================================================
     // 1. LIVE ENGINE WIRING (ZERO FAKE SIMULATIONS WHEN CONNECTED)
@@ -432,13 +430,10 @@
         return originalStartEA.apply(this, arguments);
     };
 
-    // Wire the main dashboard's Connect MT5 button directly to the hidden TickerAll backend too
+    // Wire the main dashboard's Connect MT5 button directly to the TickerAll backend
     window.toggleMT5Connection = function () {
-        if (!appUnlocked) {
-            openLoginModal();
-            return;
-        }
         if (adapter.isConnected()) {
+            clearSavedAccountSession();
             onBrokerDisconnected();
             return;
         }
@@ -461,11 +456,14 @@
             mt5Password: password,
             mode: mode
         }).then(function (info) {
-            saveLastMt5Meta(server, login, mode);
+            saveLastMt5Meta(server, login, mode, info.accountId, info.sessionId);
             onBrokerConnected(info);
         }).catch(function (err) {
-            safeLog('[MT5 ERROR] ' + err.message, 'text-luminous');
-            safeToast(err.message);
+            var errMsg = (err && err.message) ? err.message : String(err || 'Connection failed');
+            safeLog('[MT5 ERROR] ' + errMsg, 'text-luminous');
+            safeToast(errMsg);
+            openLoginModal();
+            showMsg(errMsg, 'err');
         });
     };
 
@@ -529,7 +527,7 @@
         '  .cta:disabled { opacity:0.65; cursor:not-allowed; }',
         '  .sec-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }',
         '  .btn-slate { padding:10px; border-radius:11px; border:1px solid #334155; background:#1e293b; color:#e2e8f0; font-size:12px; font-weight:700; cursor:pointer; min-height:42px; }',
-        '  .msg { font-size:11.5px; padding:9px 11px; border-radius:11px; margin-bottom:10px; display:none; line-height:1.45; }',
+        '  .msg { font-size:11.5px; padding:9px 11px; border-radius:11px; margin-bottom:10px; display:none; line-height:1.45; word-break:break-word; white-space:pre-wrap; }',
         '  .msg.err { display:block; background:rgba(255,23,68,0.15); border:1px solid rgba(255,59,92,0.45); color:#ff7a92; }',
         '  .msg.ok { display:block; background:rgba(34,211,238,0.14); border:1px solid rgba(34,211,238,0.38); color:#22d3ee; }',
         '  .badge { font-size:10px; font-weight:700; padding:3px 9px; border-radius:999px; background:rgba(34,211,238,0.14); border:1px solid rgba(34,211,238,0.35); color:#22d3ee; }',
@@ -538,22 +536,15 @@
         '<div class="ov" id="m-backdrop">',
         '  <div class="sheet">',
         '    <div class="row" style="margin-bottom:4px;">',
-        '      <h3 class="title" id="m-title">Unlock PipTraderAI</h3>',
+        '      <h3 class="title" id="m-title">Connect MT5 Account</h3>',
         '      <button type="button" class="close-btn" id="m-close" aria-label="Close">✕</button>',
         '    </div>',
         '    <div id="m-msg" class="msg"></div>',
 
-        '    <!-- STEP 1: PERSONAL ACCESS PASSWORD ONLY -->',
-        '    <div id="step-unlock">',
-        '      <p class="sub">Enter your personal access password to unlock the trading robot on this device.</p>',
-        '      <div class="field"><label class="lbl" for="m-pass">Personal Password</label><input id="m-pass" class="inp" type="password" placeholder="Enter your access password" autocomplete="current-password"></div>',
-        '      <button type="button" id="m-unlock-btn" class="cta">Unlock App</button>',
-        '    </div>',
-
-        '    <!-- STEP 2: CLEAN MT5 ACCOUNT LOGIN ONLY -->',
-        '    <div id="step-mt5" class="hidden">',
+        '    <!-- CLEAN MT5 ACCOUNT LOGIN -->',
+        '    <div id="step-mt5">',
         '      <div class="row" style="margin-bottom:10px;">',
-        '        <span class="badge">App Unlocked</span>',
+        '        <span class="badge">MT5 Live Bridge</span>',
         '        <span style="font-size:10.5px;color:#94a3b8;" id="m-conn-state">Not Connected</span>',
         '      </div>',
         '      <p class="sub" style="margin-top:0;">Connect your MetaTrader 5 account to enable live execution and broker-synced backtesting.</p>',
@@ -561,13 +552,12 @@
         '        <button type="button" id="m-mode-demo" class="seg-btn active">Demo</button>',
         '        <button type="button" id="m-mode-live" class="seg-btn">Live</button>',
         '      </div>',
-        '      <div class="field"><label class="lbl" for="m-server">MT5 Broker Server</label><input id="m-server" class="inp" type="text" placeholder="e.g. Exness-MT5Trial7"></div>',
+        '      <div class="field"><label class="lbl" for="m-server">MT5 Broker Server</label><input id="m-server" class="inp" type="text" placeholder="e.g. JustMarkets-Demo"></div>',
         '      <div class="field"><label class="lbl" for="m-account">MT5 Account Number</label><input id="m-account" class="inp" type="text" inputmode="numeric" placeholder="e.g. 10482910"></div>',
         '      <div class="field"><label class="lbl" for="m-mt5-pass">MT5 Master Password</label><input id="m-mt5-pass" class="inp" type="password" placeholder="Enter MT5 master password"></div>',
         '      <button type="button" id="m-connect-btn" class="cta">Connect MT5 Account</button>',
-        '      <div class="sec-row">',
-        '        <button type="button" id="m-disconnect-btn" class="btn-slate">Disconnect</button>',
-        '        <button type="button" id="m-lock-btn" class="btn-slate">Lock App</button>',
+        '      <div style="margin-top:10px;">',
+        '        <button type="button" id="m-disconnect-btn" class="btn-slate" style="width:100%;">Disconnect</button>',
         '      </div>',
         '    </div>',
         '  </div>',
@@ -595,36 +585,51 @@
         shadow.getElementById('m-mode-live').classList.toggle('active', selectedMode === 'Live');
     }
 
-    function saveLastMt5Meta(server, account, mode) {
+    function saveLastMt5Meta(server, account, mode, accountId, sessionId) {
         try {
             localStorage.setItem(LAST_MT5_META_KEY, JSON.stringify({
                 server: server,
                 account: account,
-                mode: mode
+                mode: mode,
+                accountId: accountId || '',
+                sessionId: sessionId || ''
             }));
         } catch (_) {}
     }
 
-    function hydrateLastMt5Meta() {
+    function clearSavedAccountSession() {
         try {
             var raw = localStorage.getItem(LAST_MT5_META_KEY);
             if (!raw) return;
             var meta = JSON.parse(raw);
-            if (meta.server) shadow.getElementById('m-server').value = meta.server;
-            if (meta.account) shadow.getElementById('m-account').value = meta.account;
-            if (meta.mode) setMode(meta.mode);
+            meta.accountId = '';
+            meta.sessionId = '';
+            localStorage.setItem(LAST_MT5_META_KEY, JSON.stringify(meta));
         } catch (_) {}
     }
 
-    function refreshModalView() {
-        var isLocked = !appUnlocked;
-        shadow.getElementById('step-unlock').classList.toggle('hidden', !isLocked);
-        shadow.getElementById('step-mt5').classList.toggle('hidden', isLocked);
-        shadow.getElementById('m-title').textContent = isLocked ? 'Unlock PipTraderAI' : 'Connect MT5 Account';
-        // Only allow dismissing modal once unlocked (or if no personal password has been set yet)
-        var canDismiss = appUnlocked || !cfg.hasConfiguredAccessPassword();
-        shadow.getElementById('m-close').style.visibility = canDismiss ? 'visible' : 'hidden';
+    function readLastMt5Meta() {
+        try {
+            var raw = localStorage.getItem(LAST_MT5_META_KEY);
+            return raw ? JSON.parse(raw) : null;
+        } catch (_) {
+            return null;
+        }
+    }
 
+    function hydrateLastMt5Meta() {
+        var meta = readLastMt5Meta();
+        if (!meta) return;
+        if (meta.server) shadow.getElementById('m-server').value = meta.server;
+        if (meta.account) shadow.getElementById('m-account').value = meta.account;
+        if (meta.mode) setMode(meta.mode);
+        var dashServer = document.getElementById('mt5-server-input');
+        var dashLogin = document.getElementById('mt5-login-id');
+        if (dashServer && meta.server && !dashServer.value) dashServer.value = meta.server;
+        if (dashLogin && meta.account && !dashLogin.value) dashLogin.value = meta.account;
+    }
+
+    function refreshModalView() {
         var info = adapter.getConnectionInfo();
         shadow.getElementById('m-conn-state').textContent = info
             ? 'Connected: ' + info.server + ' (' + info.mode + ')'
@@ -639,7 +644,6 @@
     }
 
     function closeLoginModal() {
-        if (!appUnlocked && cfg.hasConfiguredAccessPassword()) return;
         modalHost.style.display = 'none';
     }
 
@@ -649,9 +653,7 @@
     var prevBackHandler = window.handleAndroidBack;
     window.handleAndroidBack = function () {
         if (modalHost.style.display === 'block') {
-            if (appUnlocked || !cfg.hasConfiguredAccessPassword()) {
-                closeLoginModal();
-            }
+            closeLoginModal();
             return 'handled';
         }
         return typeof prevBackHandler === 'function' ? prevBackHandler() : 'exit';
@@ -663,38 +665,6 @@
     });
     shadow.getElementById('m-mode-demo').addEventListener('click', function () { setMode('Demo'); });
     shadow.getElementById('m-mode-live').addEventListener('click', function () { setMode('Live'); });
-
-    function attemptUnlock() {
-        var passInput = shadow.getElementById('m-pass');
-        var candidate = passInput.value;
-        showMsg('', '');
-
-        if (!cfg.hasConfiguredAccessPassword()) {
-            appUnlocked = true;
-            passInput.value = '';
-            refreshModalView();
-            showMsg('App unlocked. Enter your MT5 credentials below to connect.', 'ok');
-            return;
-        }
-
-        if (!cfg.verifyAccessPassword(candidate)) {
-            showMsg('Incorrect password. Access denied.', 'err');
-            return;
-        }
-
-        passInput.value = '';
-        appUnlocked = true;
-        cfg.getAccessPasswordFingerprint().then(function (fp) {
-            try { if (fp) localStorage.setItem(UNLOCK_STORAGE_KEY, fp); } catch (_) {}
-        });
-        refreshModalView();
-        showMsg('App unlocked! Enter your MT5 credentials below to connect.', 'ok');
-    }
-
-    shadow.getElementById('m-unlock-btn').addEventListener('click', attemptUnlock);
-    shadow.getElementById('m-pass').addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') attemptUnlock();
-    });
 
     shadow.getElementById('m-connect-btn').addEventListener('click', function () {
         var btn = shadow.getElementById('m-connect-btn');
@@ -719,7 +689,7 @@
             mode: selectedMode
         }).then(function (info) {
             shadow.getElementById('m-mt5-pass').value = '';
-            saveLastMt5Meta(server, account, selectedMode);
+            saveLastMt5Meta(server, account, selectedMode, info.accountId, info.sessionId);
             // Mirror non-sensitive server/login into dashboard inputs for visual sync
             var dashServer = document.getElementById('mt5-server-input');
             var dashLogin = document.getElementById('mt5-login-id');
@@ -731,8 +701,9 @@
             showMsg('Connected ' + info.server + ' (' + info.mode + ')! Symbols & backtest unlocked.', 'ok');
             setTimeout(closeLoginModal, 700);
         }).catch(function (err) {
-            showMsg(err.message || 'Could not connect MT5 account.', 'err');
-            safeLog('[MT5 ERROR] ' + (err.message || 'Connection failed'), 'text-luminous');
+            var errMsg = (err && err.message) ? err.message : String(err || 'Connection failed');
+            showMsg(errMsg, 'err');
+            safeLog('[MT5 ERROR] ' + errMsg, 'text-luminous');
         }).finally(function () {
             btn.disabled = false;
             btn.textContent = 'Connect MT5 Account';
@@ -740,44 +711,29 @@
     });
 
     shadow.getElementById('m-disconnect-btn').addEventListener('click', function () {
+        clearSavedAccountSession();
         onBrokerDisconnected();
         refreshModalView();
         showMsg('Disconnected from MT5 account.', 'ok');
     });
 
-    shadow.getElementById('m-lock-btn').addEventListener('click', function () {
-        appUnlocked = false;
-        try { localStorage.removeItem(UNLOCK_STORAGE_KEY); } catch (_) {}
-        refreshModalView();
-        showMsg('App locked. Enter your personal password to unlock.', 'ok');
-    });
-
     // =========================================================================
-    // 3. INITIALIZE REMEMBERED UNLOCK STATE ON APP OPEN
+    // 3. AUTO-RECONNECT SAVED MT5 SESSION ON APP OPEN (ZERO PASSWORD GATE)
     // =========================================================================
-    (function checkDeviceUnlockState() {
-        var isInstalledApp = Boolean(
-            (window.AndroidAiBridge && typeof window.AndroidAiBridge.isNativeApk === 'function' && window.AndroidAiBridge.isNativeApk()) ||
-            (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
-            (window.location && String(window.location.search || '').indexOf('app=true') !== -1)
-        );
+    (function autoReconnectSavedMt5Session() {
+        hydrateLastMt5Meta();
+        var saved = readLastMt5Meta();
+        if (!saved || !saved.accountId || !saved.server) return;
 
-        if (!cfg.hasConfiguredAccessPassword()) {
-            appUnlocked = true;
-            return;
-        }
-
-        cfg.getAccessPasswordFingerprint().then(function (expectedFp) {
-            var storedFp = '';
-            try { storedFp = localStorage.getItem(UNLOCK_STORAGE_KEY) || ''; } catch (_) {}
-            if (expectedFp && storedFp && storedFp === expectedFp) {
-                appUnlocked = true;
-            } else {
-                appUnlocked = false;
-                if (isInstalledApp) {
-                    openLoginModal();
-                }
-            }
-        });
+        safeLog('[MT5] Restoring saved session for ' + saved.server + ' #' + (saved.account || saved.accountId) + '...', 'text-amber-400');
+        adapter.restoreSession(saved)
+            .then(function (info) {
+                onBrokerConnected(info);
+                refreshModalView();
+            })
+            .catch(function (err) {
+                var errMsg = (err && err.message) ? err.message : String(err || 'Session expired');
+                safeLog('[MT5] Saved session could not auto-reconnect (' + errMsg + '). Click MT5 to reconnect.', 'text-amber-400');
+            });
     })();
 })();

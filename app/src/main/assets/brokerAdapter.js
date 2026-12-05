@@ -980,28 +980,10 @@
 
         function formatHttpError(res) {
             var rawText = String((res && res.text) || '').trim();
-            var data = parseJsonSafe(rawText);
-            var detail = '';
-            if (data && typeof data === 'object') {
-                if (typeof data.message === 'string' && data.message.trim()) {
-                    detail = data.message.trim();
-                } else if (typeof data.error === 'string' && data.error.trim()) {
-                    detail = data.error.trim();
-                } else if (data.error && typeof data.error === 'object') {
-                    detail = data.error.message || data.error.detail || JSON.stringify(data.error);
-                } else if (typeof data.detail === 'string' && data.detail.trim()) {
-                    detail = data.detail.trim();
-                } else if (Array.isArray(data.detail)) {
-                    detail = JSON.stringify(data.detail);
-                } else if (rawText) {
-                    detail = rawText;
-                }
-            } else if (rawText) {
-                detail = rawText;
+            if (rawText) {
+                return 'HTTP ' + res.status + ': ' + rawText;
             }
-            return detail
-                ? 'HTTP ' + res.status + ': ' + detail
-                : 'HTTP ' + res.status + ' (empty response)';
+            return 'HTTP ' + res.status + ' (empty response)';
         }
 
         function closeStreamAndPoll() {
@@ -1034,7 +1016,7 @@
                 var mode = cfg.mode === 'Live' ? 'Live' : 'Demo';
 
                 if (!apiKey || apiKey.indexOf('PASTE_') === 0) {
-                    return Promise.reject(new Error('API Key not configured in appConfig.ts'));
+                    return Promise.reject(new Error('API Key not configured in appConfig.js'));
                 }
                 if (!server || !accountRaw || !password) {
                     return Promise.reject(new Error('Enter your MT5 Broker Server, Account Number, and MT5 Master Password.'));
@@ -1066,11 +1048,65 @@
                     return {
                         provider: 'MT5 Live Bridge',
                         accountId: accountId,
+                        sessionId: sessionId,
+                        login: accountRaw,
                         currency: sessionObj.currency || data.currency || 'USD',
                         balance: bal,
                         equity: eq,
                         mode: mode,
                         server: server
+                    };
+                });
+            },
+
+            restoreSession: function (saved) {
+                var appCfg = window.PipTraderConfig;
+                var rawBase = (appCfg && typeof appCfg.getTickerAllBaseUrl === 'function' && appCfg.getTickerAllBaseUrl()) ||
+                    'https://api.tickerall.com';
+                var rawKey = (appCfg && typeof appCfg.getTickerAllApiKey === 'function' && appCfg.getTickerAllApiKey()) || '';
+                try {
+                    baseUrl = validateHttpsUrl(rawBase);
+                } catch (e) {
+                    return Promise.reject(e);
+                }
+                apiKey = String(rawKey || '').trim();
+                var savedAccountId = String((saved && saved.accountId) || '').trim();
+                var savedServer = String((saved && saved.server) || '').trim();
+                var savedMode = (saved && saved.mode) === 'Live' ? 'Live' : 'Demo';
+                if (!apiKey || apiKey.indexOf('PASTE_') === 0 || !savedAccountId || !savedServer) {
+                    return Promise.reject(new Error('No saved MT5 session to restore.'));
+                }
+                accountId = savedAccountId;
+                sessionId = String((saved && saved.sessionId) || '');
+
+                return httpRequest(
+                    'GET',
+                    baseUrl + '/v1/accounts/' + encodeURIComponent(accountId) + '/account',
+                    authHeaders(false),
+                    null
+                ).then(function (res) {
+                    if (res.status === 404) {
+                        return httpRequest('GET', baseUrl + '/v1/accounts/' + encodeURIComponent(accountId), authHeaders(false), null);
+                    }
+                    return res;
+                }).then(function (res) {
+                    if (!res.ok) {
+                        throw new Error(formatHttpError(res));
+                    }
+                    var data = parseJsonSafe(res.text) || {};
+                    var acc = data.account || data.data || data;
+                    var bal = Number(acc.balance != null ? acc.balance : 0);
+                    var eq = Number(acc.equity != null ? acc.equity : bal);
+                    return {
+                        provider: 'MT5 Live Bridge',
+                        accountId: accountId,
+                        sessionId: sessionId,
+                        login: String((saved && saved.account) || accountId),
+                        currency: acc.currency || 'USD',
+                        balance: bal,
+                        equity: eq,
+                        mode: savedMode,
+                        server: savedServer
                     };
                 });
             },
@@ -1596,6 +1632,26 @@
             return provider.connect(effectiveParams).then(function (info) {
                 activeProvider = provider;
                 activeInfo = Object.assign({}, info, { apiType: effectiveParams.apiType });
+                return activeInfo;
+            });
+        },
+
+        restoreSession: function (saved) {
+            if (activeProvider) {
+                try { activeProvider.disconnect(); } catch (_) {}
+            }
+            activeProvider = null;
+            activeInfo = null;
+            availableSymbols = [];
+            latestQuotes = {};
+
+            var provider = selectProvider('tickerall');
+            if (typeof provider.restoreSession !== 'function') {
+                return Promise.reject(new Error('Session restore not supported.'));
+            }
+            return provider.restoreSession(saved).then(function (info) {
+                activeProvider = provider;
+                activeInfo = Object.assign({}, info, { apiType: 'tickerall' });
                 return activeInfo;
             });
         },
