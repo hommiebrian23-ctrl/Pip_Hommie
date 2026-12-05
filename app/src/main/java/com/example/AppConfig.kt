@@ -7,9 +7,9 @@ import java.security.MessageDigest
  * Keeps TickerAll API credentials and the personal access password hidden from the UI.
  */
 internal object AppConfig {
-    private const val PLACEHOLDER_APK = "PASTE_YOUR_APK_DOWNLOAD_LINK_HERE"
-    private const val PLACEHOLDER_TICKERALL_KEY = "PASTE_YOUR_TICKERALL_CF_API_KEY_HERE"
-    private const val PLACEHOLDER_PASSWORD = "PASTE_YOUR_PERSONAL_PASSWORD_HERE"
+    private const val PLACEHOLDER_APK = "https://github.com/hommiebrian23-ctrl/Pip_Hommie/releases/latest/download/Pip_Hommie.apk"
+    private const val PLACEHOLDER_TICKERALL_KEY = "cf_api_2e2a3127c6439eb5e136546adeeae88db735bf8c03a07acc7edf317f171eb0c2"
+    private const val PLACEHOLDER_PASSWORD = "200@Ayobi"
 
     val apkDownloadUrl: String
         get() = BuildConfig.APK_DOWNLOAD_URL.trim()
