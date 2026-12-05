@@ -51,13 +51,14 @@
     }
 
     function resolveTickerAllApiKey() {
+        var localKey = String(TICKERALL_API_KEY || '').trim();
+        if (localKey && localKey.indexOf('PASTE_') !== 0) return localKey;
         var bridge = nativeBridge();
         if (bridge && typeof bridge.getTickerAllApiKey === 'function') {
             var nativeKey = String(bridge.getTickerAllApiKey() || '').trim();
             if (nativeKey && nativeKey.indexOf('PASTE_') !== 0) return nativeKey;
         }
-        var localKey = String(TICKERALL_API_KEY || '').trim();
-        return (localKey && localKey.indexOf('PASTE_') !== 0) ? localKey : '';
+        return localKey;
     }
 
     var config = {
@@ -65,6 +66,7 @@
         GITHUB_RELEASES_API_URL: GITHUB_RELEASES_API_URL,
         APK_DOWNLOAD_URL: APK_DOWNLOAD_URL,
         TICKERALL_BASE_URL: resolveTickerAllBaseUrl(),
+        TICKERALL_API_KEY: resolveTickerAllApiKey(),
         hasConfiguredApkUrl: function () {
             return isValidHttpUrl(APK_DOWNLOAD_URL);
         },

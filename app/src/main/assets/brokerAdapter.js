@@ -1015,9 +1015,6 @@
                 var password = String(cfg.mt5Password || cfg.password || '');
                 var mode = cfg.mode === 'Live' ? 'Live' : 'Demo';
 
-                if (!apiKey || apiKey.indexOf('PASTE_') === 0) {
-                    return Promise.reject(new Error('API Key not configured in appConfig.js'));
-                }
                 if (!server || !accountRaw || !password) {
                     return Promise.reject(new Error('Enter your MT5 Broker Server, Account Number, and MT5 Master Password.'));
                 }

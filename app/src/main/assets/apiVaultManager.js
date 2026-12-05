@@ -543,10 +543,11 @@
 
         '    <!-- CLEAN MT5 ACCOUNT LOGIN -->',
         '    <div id="step-mt5">',
-        '      <div class="row" style="margin-bottom:10px;">',
+        '      <div class="row" style="margin-bottom:6px;">',
         '        <span class="badge">MT5 Live Bridge</span>',
         '        <span style="font-size:10.5px;color:#94a3b8;" id="m-conn-state">Not Connected</span>',
         '      </div>',
+        '      <div id="m-key-status" style="font-size:10.5px;color:#94a3b8;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin:0 0 10px;">Key loaded: EMPTY</div>',
         '      <p class="sub" style="margin-top:0;">Connect your MetaTrader 5 account to enable live execution and broker-synced backtesting.</p>',
         '      <div class="seg">',
         '        <button type="button" id="m-mode-demo" class="seg-btn active">Demo</button>',
@@ -634,6 +635,17 @@
         shadow.getElementById('m-conn-state').textContent = info
             ? 'Connected: ' + info.server + ' (' + info.mode + ')'
             : 'Not Connected';
+
+        var loadedKey = (cfg && typeof cfg.getTickerAllApiKey === 'function')
+            ? String(cfg.getTickerAllApiKey() || '').trim()
+            : '';
+        var keyStatusEl = shadow.getElementById('m-key-status');
+        if (keyStatusEl) {
+            keyStatusEl.textContent = loadedKey
+                ? 'Key loaded: ' + loadedKey.slice(0, 10) + '...'
+                : 'Key loaded: EMPTY';
+            keyStatusEl.style.color = loadedKey ? '#22d3ee' : '#ff7a92';
+        }
     }
 
     function openLoginModal() {
