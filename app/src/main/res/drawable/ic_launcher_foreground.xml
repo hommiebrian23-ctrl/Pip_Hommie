@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_piptrader_foreground_1796413643037"
+        android:drawable="@drawable/ic_piptrader_bull_foreground"
         android:gravity="center" />
 </layer-list>

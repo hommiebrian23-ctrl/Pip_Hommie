@@ -5,13 +5,17 @@
  * - Supports instant `SKIP_WAITING` activation triggered by UpdateBanner
  * - Never caches cross-origin or `/v1/` broker API requests
  */
-const CACHE_NAME = 'piptrader-ai-pwa-v3';
+const CACHE_NAME = 'piptrader-ai-pwa-v4';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/brand-bull-mark.png',
+  './icons/brand-hero.png',
+  './icons/favicon-32.png',
+  './icons/favicon-16.png'
 ];
 
 self.addEventListener('install', (event) => {

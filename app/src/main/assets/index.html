@@ -3,9 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta name="theme-color" content="#00e5ff">
+    <meta name="theme-color" content="#ff1744">
     <link rel="manifest" href="./manifest.json">
-    <title>PipTraderAI Pro — MT5 Auto Scalper</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="./icons/favicon-16.png">
+    <link rel="apple-touch-icon" sizes="192x192" href="./icons/icon-192.png">
+    <title>PipTraderAI — Trade Smarter • Profit Higher</title>
     <style>
         :root,
         html[data-theme="dark"] {
@@ -183,58 +186,136 @@
         .brand-left {
             display: flex;
             align-items: center;
-            gap: 9px;
+            gap: 8px;
             min-width: 0;
             flex: 1;
         }
 
-        .brand-icon {
-            width: 34px;
-            height: 34px;
-            border-radius: 12px;
-            background: var(--red-soft-bg);
-            border: 1px solid var(--red-soft-border);
-            box-shadow: 0 0 16px var(--red-glow-soft);
+        .brand-bull-thumb {
+            width: 56px;
+            height: 36px;
+            border-radius: 10px;
+            background: #080203;
+            border: 1px solid rgba(255, 23, 68, 0.55);
+            box-shadow: 0 0 16px rgba(255, 23, 68, 0.42);
+            overflow: hidden;
+            flex-shrink: 0;
             display: flex;
             align-items: center;
             justify-content: center;
-            flex-shrink: 0;
-            color: var(--red-400);
+        }
+
+        .brand-bull-thumb img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
         }
 
         .brand-row {
             display: flex;
-            align-items: center;
-            gap: 5px;
-            flex-wrap: wrap;
+            align-items: baseline;
+            gap: 4px;
+            flex-wrap: nowrap;
+            line-height: 1;
         }
 
-        .brand-title {
-            font-size: 14px;
-            font-weight: 800;
-            letter-spacing: -0.02em;
+        .brand-wordmark {
+            display: inline-flex;
+            align-items: baseline;
+            font-style: italic;
+            font-weight: 900;
+            letter-spacing: -0.03em;
+            line-height: 1;
+            white-space: nowrap;
+        }
+
+        .brand-pip {
+            font-size: 15.5px;
+            color: #ff1744;
+            text-shadow: 0 0 12px rgba(255, 23, 68, 0.48);
+        }
+
+        .brand-trader {
+            font-size: 15.5px;
             color: var(--text-primary);
         }
 
-        .elite-tag {
-            font-size: 8.5px;
-            font-weight: 800;
-            text-transform: uppercase;
-            padding: 2px 6px;
-            border-radius: 5px;
-            background: linear-gradient(90deg, var(--red-500), var(--red-300));
-            box-shadow: 0 0 12px var(--red-glow-soft);
-            color: var(--red-text-on);
-            letter-spacing: 0.03em;
+        .brand-ai-wrap {
+            position: relative;
+            display: inline-flex;
+            flex-direction: column;
+            align-items: flex-end;
+            margin-left: 1px;
+            line-height: 0.92;
         }
 
+        .brand-ai {
+            font-size: 19px;
+            font-style: italic;
+            font-weight: 900;
+            color: #ff1744;
+            text-shadow: 0 0 14px rgba(255, 23, 68, 0.65);
+            letter-spacing: -0.02em;
+        }
+
+        .brand-speed-trails {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 1.5px;
+            margin-top: 1px;
+            width: 24px;
+        }
+
+        .brand-speed-trails span {
+            display: block;
+            height: 1.6px;
+            border-radius: 999px;
+            background: linear-gradient(90deg, rgba(255, 23, 68, 0) 0%, #ff1744 65%, #ff5470 100%);
+        }
+
+        .brand-speed-trails span:nth-child(1) { width: 24px; }
+        .brand-speed-trails span:nth-child(2) { width: 18px; }
+        .brand-speed-trails span:nth-child(3) { width: 12px; }
+
         .brand-sub {
-            font-size: 9.5px;
-            color: var(--text-400);
-            margin: 1px 0 0 0;
+            font-size: 7.5px;
+            font-weight: 800;
+            font-style: italic;
+            letter-spacing: 0.11em;
+            text-transform: uppercase;
+            color: var(--text-300);
+            margin: 3px 0 0 0;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+        }
+
+        .brand-sub .dot-sep {
+            color: #ff1744;
+            margin: 0 2px;
+        }
+
+        .brand-card-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            background: #050102;
+            border: 1px solid rgba(255, 23, 68, 0.55);
+            box-shadow: 0 0 14px rgba(255, 23, 68, 0.36);
+            overflow: hidden;
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .brand-card-icon img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
         }
 
         .top-actions {
@@ -1036,15 +1117,20 @@
         <!-- TOP BRAND / LIGHT-DARK SWITCH / BRIDGE HEADER -->
         <div class="top-header">
             <div class="brand-left">
-                <div class="brand-icon">
-                    <span data-icon="zap" data-size="17" data-fill="currentColor"></span>
+                <div class="brand-bull-thumb">
+                    <img src="./icons/brand-bull-mark.png" alt="PipTraderAI Red Charging Bull Logo">
                 </div>
                 <div style="min-width:0;">
                     <div class="brand-row">
-                        <span class="brand-title">PipTraderAI</span>
-                        <span class="elite-tag">ELITE</span>
+                        <span class="brand-wordmark" aria-label="PipTraderAI">
+                            <span class="brand-pip">Pip</span><span class="brand-trader">Trader</span>
+                            <span class="brand-ai-wrap">
+                                <span class="brand-ai">AI</span>
+                                <span class="brand-speed-trails" aria-hidden="true"><span></span><span></span><span></span></span>
+                            </span>
+                        </span>
                     </div>
-                    <p class="brand-sub">MT5 Bridge &amp; HFT Scalper</p>
+                    <p class="brand-sub">TRADE SMARTER <span class="dot-sep">&bull;</span> PROFIT HIGHER</p>
                 </div>
             </div>
             <div class="top-actions">
@@ -1140,13 +1226,13 @@
             <!-- CARD A: UNIVERSAL MT5 BROKER CONNECTION BRIDGE -->
             <div class="card">
                 <div class="row-between" style="margin-bottom:12px;">
-                    <div class="row-center">
-                        <div style="width:30px; height:30px; border-radius:9px; background:var(--red-soft-bg); border:1px solid var(--red-soft-border); box-shadow:0 0 12px var(--red-glow-soft); display:flex; align-items:center; justify-content:center; color:var(--red-400);">
-                            <span data-icon="server" data-size="15"></span>
+                    <div class="row-center" style="gap:9px;">
+                        <div class="brand-card-icon">
+                            <img src="./icons/icon-192.png" alt="PipTraderAI MT5 Bridge Icon">
                         </div>
                         <div>
                             <div style="font-size:12px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase;">MT5 Multi-Broker Bridge</div>
-                            <div style="font-size:10px; color:var(--text-400);">MetaQuotes MetaTrader 5 WebSocket API</div>
+                            <div style="font-size:10px; color:var(--text-400);">PipTraderAI FastAPI MT5 Bridge</div>
                         </div>
                     </div>
                     <div class="row-center" style="gap:5px;">
@@ -1433,15 +1519,25 @@
         </div>
     </div>
 
-    <!-- SUPPORT MODAL -->
+    <!-- SUPPORT / SETTINGS MODAL -->
     <div id="support-modal" class="hidden modal-backdrop center" onclick="if(event.target===this) toggleSupportModal()">
         <div class="support-dialog">
-            <div class="fab-luminous" style="width:48px; height:48px; border-radius:999px; display:flex; align-items:center; justify-content:center; margin:0 auto 12px auto; color:#fff;">
-                <span data-icon="headphones" data-size="22"></span>
+            <div style="width:68px; height:68px; border-radius:18px; overflow:hidden; margin:0 auto 10px auto; border:1.5px solid rgba(255,23,68,0.65); box-shadow:0 0 22px rgba(255,23,68,0.45); background:#050102;">
+                <img src="./icons/icon-192.png" alt="PipTraderAI App Icon" style="width:100%; height:100%; object-fit:cover; display:block;">
             </div>
-            <h3 style="font-size:17px; font-weight:700; margin:0 0 6px 0;">24/7 MT5 Bridge Support</h3>
+            <div style="display:flex; justify-content:center; margin-bottom:2px;">
+                <span class="brand-wordmark" aria-label="PipTraderAI">
+                    <span class="brand-pip" style="font-size:20px;">Pip</span><span class="brand-trader" style="font-size:20px;">Trader</span>
+                    <span class="brand-ai-wrap">
+                        <span class="brand-ai" style="font-size:24px;">AI</span>
+                        <span class="brand-speed-trails" style="width:28px;" aria-hidden="true"><span></span><span></span><span></span></span>
+                    </span>
+                </span>
+            </div>
+            <p class="brand-sub" style="text-align:center; margin-bottom:10px; font-size:8.5px;">TRADE SMARTER <span class="dot-sep">&bull;</span> PROFIT HIGHER</p>
+            <h3 style="font-size:14px; font-weight:700; margin:0 0 6px 0; color:var(--text-200);">Settings &amp; MT5 Bridge Support</h3>
             <p style="font-size:12px; color:var(--text-400); margin:0 0 14px 0; line-height:1.5;">
-                Need assistance connecting a custom MetaTrader 5 broker server? Our desk responds in under 3 minutes.
+                Manage your PipTraderAI FastAPI MT5 Bridge settings or reach our desk for custom MetaTrader 5 broker setup.
             </p>
             <div class="field-box stack-sm" style="text-align:left; margin-bottom:14px; font-size:12px; padding:12px;">
                 <div class="row-between">

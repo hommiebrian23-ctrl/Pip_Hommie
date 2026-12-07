@@ -1,12 +1,12 @@
 {
   "name": "PipTraderAI",
   "short_name": "PipTraderAI",
-  "description": "Automated MT5 scalping robot with live broker execution and historical backtesting.",
+  "description": "PipTraderAI — Trade Smarter • Profit Higher. Automated MT5 scalping robot with live broker execution and historical backtesting.",
   "start_url": "./?app=true",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#070b14",
-  "theme_color": "#00e5ff",
+  "background_color": "#050102",
+  "theme_color": "#ff1744",
   "orientation": "any",
   "icons": [
     {

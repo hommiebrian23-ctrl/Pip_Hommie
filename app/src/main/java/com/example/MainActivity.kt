@@ -23,20 +23,44 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import com.example.ui.theme.PipTraderTheme
@@ -44,6 +68,7 @@ import com.example.ui.theme.VoidNavy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
@@ -376,6 +401,12 @@ private fun PipTraderWebHostScreen(
     onBackPress: () -> Unit
 ) {
     val context = LocalContext.current
+    var isLoading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        delay(3500)
+        isLoading = false
+    }
 
     BackHandler(enabled = true) {
         onBackPress()
@@ -416,19 +447,27 @@ private fun PipTraderWebHostScreen(
                     ): WebResourceResponse? {
                         val url = request?.url ?: return null
                         if (url.host != LOCAL_FALLBACK_HOST) return null
-                        val assetName = when (url.path) {
-                            "/appConfig.js" -> "appConfig.js"
-                            "/brokerAdapter.js" -> "brokerAdapter.js"
-                            "/apiVaultManager.js" -> "apiVaultManager.js"
-                            "/backtestEngine.js" -> "backtestEngine.js"
-                            "/landingPage.js" -> "landingPage.js"
-                            "/updateBanner.js" -> "updateBanner.js"
+                        val path = url.path ?: return null
+                        val (assetName, mimeType) = when (path) {
+                            "/appConfig.js" -> "appConfig.js" to "application/javascript"
+                            "/brokerAdapter.js" -> "brokerAdapter.js" to "application/javascript"
+                            "/apiVaultManager.js" -> "apiVaultManager.js" to "application/javascript"
+                            "/backtestEngine.js" -> "backtestEngine.js" to "application/javascript"
+                            "/landingPage.js" -> "landingPage.js" to "application/javascript"
+                            "/updateBanner.js" -> "updateBanner.js" to "application/javascript"
+                            "/manifest.json" -> "manifest.json" to "application/manifest+json"
+                            "/icons/icon-192.png" -> "icons/icon-192.png" to "image/png"
+                            "/icons/icon-512.png" -> "icons/icon-512.png" to "image/png"
+                            "/icons/brand-bull-mark.png" -> "icons/brand-bull-mark.png" to "image/png"
+                            "/icons/brand-hero.png" -> "icons/brand-hero.png" to "image/png"
+                            "/icons/favicon-32.png" -> "icons/favicon-32.png" to "image/png"
+                            "/icons/favicon-16.png" -> "icons/favicon-16.png" to "image/png"
                             else -> return null
                         }
                         return try {
                             WebResourceResponse(
-                                "application/javascript",
-                                "UTF-8",
+                                mimeType,
+                                if (mimeType.startsWith("image/")) null else "UTF-8",
                                 context.assets.open(assetName)
                             )
                         } catch (e: Exception) {
@@ -456,6 +495,11 @@ private fun PipTraderWebHostScreen(
                             }
                         }
                         return true
+                    }
+
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        super.onPageFinished(view, url)
+                        isLoading = false
                     }
 
                     override fun onReceivedError(
@@ -501,5 +545,83 @@ private fun PipTraderWebHostScreen(
             factory = { webView },
             modifier = Modifier.fillMaxSize()
         )
+
+        AnimatedVisibility(
+            visible = isLoading,
+            exit = fadeOut()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                ComposeColor(0xFF050102),
+                                ComposeColor(0xFF140409),
+                                ComposeColor(0xFF080A11)
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_piptrader_bull_foreground),
+                        contentDescription = "PipTraderAI Charging Red Bull Logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(124.dp)
+                            .clip(RoundedCornerShape(28.dp))
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(
+                                SpanStyle(
+                                    color = ComposeColor(0xFFFF1744),
+                                    fontWeight = FontWeight.Black,
+                                    fontStyle = FontStyle.Italic,
+                                    fontSize = 28.sp
+                                )
+                            ) { append("Pip") }
+                            withStyle(
+                                SpanStyle(
+                                    color = ComposeColor.White,
+                                    fontWeight = FontWeight.Black,
+                                    fontStyle = FontStyle.Italic,
+                                    fontSize = 28.sp
+                                )
+                            ) { append("Trader") }
+                            withStyle(
+                                SpanStyle(
+                                    color = ComposeColor(0xFFFF1744),
+                                    fontWeight = FontWeight.Black,
+                                    fontStyle = FontStyle.Italic,
+                                    fontSize = 33.sp
+                                )
+                            ) { append("AI") }
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "TRADE SMARTER • PROFIT HIGHER",
+                        color = ComposeColor(0xFFCBD5E1),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 2.sp
+                    )
+                    Spacer(modifier = Modifier.height(22.dp))
+                    CircularProgressIndicator(
+                        color = ComposeColor(0xFFFF1744),
+                        trackColor = ComposeColor(0x33FF1744),
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+        }
     }
 }

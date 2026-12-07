@@ -3,11 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#00e5ff" />
+  <meta name="theme-color" content="#ff1744" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-  <title>PipTraderAI — Mobile MT5 Scalping Robot</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="./icons/favicon-16.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icons/icon-192.png" />
+  <title>PipTraderAI — Trade Smarter • Profit Higher</title>
   <script>
     (function bypassWhenStandalone() {
       try {
@@ -19,7 +20,9 @@
         var isAppParam = params.get('app') === 'true';
         var isMarkedInstalled = false;
         try {
-          isMarkedInstalled = localStorage.getItem('pip_hommie_installed') === 'true';
+          isMarkedInstalled =
+            localStorage.getItem('piptrader_installed') === 'true' ||
+            localStorage.getItem('pip_hommie_installed') === 'true';
         } catch (_) {}
         if (params.get('landing') !== 'true' && (isStandalone || isAppParam || isMarkedInstalled)) {
           window.location.replace('./app/src/main/assets/index.html?app=true');
@@ -29,21 +32,150 @@
   </script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-    body { background: #070b14; color: #e2e8f0; line-height: 1.6; padding: 24px 16px; display: flex; justify-content: center; }
-    .container { max-width: 680px; width: 100%; }
-    .badge { display: inline-block; background: rgba(0, 229, 255, 0.12); color: #00e5ff; border: 1px solid rgba(0, 229, 255, 0.35); padding: 4px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; margin-bottom: 16px; }
-    h1 { font-size: 2.2rem; font-weight: 800; color: #ffffff; margin-bottom: 12px; }
-    .subtitle { color: #94a3b8; font-size: 1.05rem; margin-bottom: 28px; }
-    .cta-box { background: #0f172a; border: 1px solid #1e293b; border-radius: 16px; padding: 24px; text-align: center; margin-bottom: 28px; }
+    body {
+      background: radial-gradient(circle at 50% 0%, rgba(255, 23, 68, 0.22) 0%, #0a0508 42%, #070a12 100%);
+      color: #e2e8f0;
+      line-height: 1.6;
+      padding: 24px 16px 40px;
+      display: flex;
+      justify-content: center;
+      min-height: 100vh;
+    }
+    .container { max-width: 700px; width: 100%; }
+    .top-brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: 18px;
+      background: rgba(19, 24, 38, 0.92);
+      border: 1px solid rgba(255, 23, 68, 0.38);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 0 24px rgba(255, 23, 68, 0.14);
+      margin-bottom: 22px;
+    }
+    .brand-lockup { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .brand-bull {
+      width: 62px;
+      height: 40px;
+      border-radius: 11px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 23, 68, 0.6);
+      box-shadow: 0 0 16px rgba(255, 23, 68, 0.42);
+      background: #050102;
+      flex-shrink: 0;
+    }
+    .brand-bull img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .wordmark {
+      display: inline-flex;
+      align-items: baseline;
+      font-style: italic;
+      font-weight: 900;
+      letter-spacing: -0.03em;
+      line-height: 1;
+    }
+    .wm-pip { font-size: 22px; color: #ff1744; text-shadow: 0 0 14px rgba(255, 23, 68, 0.55); }
+    .wm-trader { font-size: 22px; color: #ffffff; }
+    .wm-ai-box { display: inline-flex; flex-direction: column; align-items: flex-end; margin-left: 2px; line-height: 0.9; }
+    .wm-ai { font-size: 27px; color: #ff1744; text-shadow: 0 0 16px rgba(255, 23, 68, 0.7); }
+    .wm-trails { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; width: 30px; margin-top: 2px; }
+    .wm-trails span { display: block; height: 2px; border-radius: 999px; background: linear-gradient(90deg, rgba(255,23,68,0), #ff1744 65%, #ff5470); }
+    .wm-trails span:nth-child(1) { width: 30px; }
+    .wm-trails span:nth-child(2) { width: 22px; }
+    .wm-trails span:nth-child(3) { width: 14px; }
+    .tagline {
+      font-size: 9.5px;
+      font-weight: 800;
+      font-style: italic;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #cbd5e1;
+      margin-top: 4px;
+    }
+    .tagline b { color: #ff1744; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: rgba(255, 23, 68, 0.14);
+      color: #ff6b81;
+      border: 1px solid rgba(255, 59, 92, 0.42);
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      margin-bottom: 14px;
+    }
+    .badge-dot { width: 7px; height: 7px; border-radius: 999px; background: #22c55e; box-shadow: 0 0 8px rgba(34, 197, 94, 0.9); }
+    .hero-banner {
+      background: rgba(19, 24, 38, 0.94);
+      border: 1px solid rgba(255, 23, 68, 0.34);
+      border-radius: 22px;
+      padding: 24px 20px;
+      text-align: center;
+      margin-bottom: 22px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), 0 0 32px rgba(255, 23, 68, 0.15);
+    }
+    .hero-img-wrap {
+      width: 100%;
+      max-width: 280px;
+      margin: 0 auto 16px;
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1.5px solid rgba(255, 23, 68, 0.52);
+      box-shadow: 0 0 30px rgba(255, 23, 68, 0.34);
+      background: #050102;
+    }
+    .hero-img-wrap img { width: 100%; height: auto; display: block; }
+    .subtitle { color: #94a3b8; font-size: 1rem; margin: 10px auto 22px; max-width: 560px; }
     .cta-actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-items: center; }
-    .btn { display: inline-block; background: linear-gradient(90deg, #00e5ff, #00ff88); color: #041019; font-weight: 800; text-decoration: none; padding: 14px 24px; border-radius: 12px; font-size: 1rem; transition: opacity 0.2s; border: none; cursor: pointer; }
-    .btn:hover { opacity: 0.9; }
-    .btn-pc { display: inline-block; background: #1e293b; color: #00e5ff; border: 1px solid rgba(0, 229, 255, 0.45); font-weight: 800; padding: 14px 22px; border-radius: 12px; font-size: 1rem; cursor: pointer; transition: border-color 0.2s, background 0.2s; }
-    .btn-pc:hover { border-color: #00e5ff; background: #263449; }
-    .pc-tip { display: none; margin-top: 12px; font-size: 0.86rem; color: #00e5ff; background: rgba(0, 229, 255, 0.08); border: 1px solid rgba(0, 229, 255, 0.28); border-radius: 10px; padding: 8px 12px; }
-    .note { font-size: 0.85rem; color: #94a3b8; margin-top: 12px; }
-    .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 16px; padding: 22px; margin-bottom: 18px; }
-    .card h2 { font-size: 1.2rem; color: #00e5ff; margin-bottom: 12px; }
+    .btn {
+      display: inline-block;
+      background: linear-gradient(90deg, #ff0a3c, #ff2e55, #ff5470);
+      box-shadow: 0 6px 24px rgba(255, 23, 68, 0.5);
+      color: #ffffff;
+      font-weight: 800;
+      text-decoration: none;
+      padding: 14px 24px;
+      border-radius: 13px;
+      font-size: 1rem;
+      transition: opacity 0.2s;
+      border: none;
+      cursor: pointer;
+    }
+    .btn:hover { opacity: 0.92; }
+    .btn-pc {
+      display: inline-block;
+      background: #131826;
+      color: #ff6b81;
+      border: 1px solid rgba(255, 59, 92, 0.5);
+      font-weight: 800;
+      padding: 14px 22px;
+      border-radius: 13px;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .btn-pc:hover { border-color: #ff1744; background: #1e293b; }
+    .pc-tip {
+      display: none;
+      margin-top: 12px;
+      font-size: 0.86rem;
+      color: #4ade80;
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      border-radius: 10px;
+      padding: 8px 12px;
+    }
+    .note { font-size: 0.84rem; color: #94a3b8; margin-top: 14px; }
+    .card {
+      background: rgba(19, 24, 38, 0.94);
+      border: 1px solid #1e293b;
+      border-radius: 18px;
+      padding: 22px;
+      margin-bottom: 16px;
+    }
+    .card h2 { font-size: 1.15rem; color: #ff3b5c; margin-bottom: 10px; }
     ol { padding-left: 20px; }
     li { margin-bottom: 10px; color: #cbd5e1; }
     strong { color: #ffffff; }
@@ -51,11 +183,32 @@
 </head>
 <body>
   <div class="container">
-    <span class="badge">1M & 5M Automated Scalping Engine</span>
-    <h1>PipTraderAI</h1>
-    <p class="subtitle">Automated mobile scalping built for fast execution on MetaTrader 5 accounts. Download the Android app, connect your MT5 Bridge, and let the engine run.</p>
+    <header class="top-brand">
+      <div class="brand-lockup">
+        <div class="brand-bull">
+          <img src="./icons/brand-bull-mark.png" alt="PipTraderAI Charging Red Bull Logo" />
+        </div>
+        <div>
+          <div class="wordmark" aria-label="PipTraderAI">
+            <span class="wm-pip">Pip</span><span class="wm-trader">Trader</span>
+            <span class="wm-ai-box">
+              <span class="wm-ai">AI</span>
+              <span class="wm-trails" aria-hidden="true"><span></span><span></span><span></span></span>
+            </span>
+          </div>
+          <div class="tagline">TRADE SMARTER <b>&bull;</b> PROFIT HIGHER</div>
+        </div>
+      </div>
+      <a href="./app/src/main/assets/index.html?app=true" style="text-decoration:none;color:#f8fafc;background:#1e293b;border:1px solid #334155;padding:9px 14px;border-radius:11px;font-size:0.85rem;font-weight:700;">Open App</a>
+    </header>
 
-    <div class="cta-box">
+    <section class="hero-banner">
+      <div class="hero-img-wrap">
+        <img src="./icons/brand-hero.png" alt="PipTraderAI — Trade Smarter • Profit Higher" />
+      </div>
+      <span class="badge"><span class="badge-dot"></span>1M &amp; 5M Automated MT5 Scalping Engine</span>
+      <p class="subtitle">Automated mobile &amp; desktop scalping built for fast execution on MetaTrader 5 accounts. Download the Android app or install on PC, connect your MT5 Bridge, and let PipTraderAI execute.</p>
+
       <div class="cta-actions">
         <a class="btn" href="https://github.com/hommiebrian23-ctrl/Pip_Hommie/releases/latest/download/Pip_Hommie.apk">
           ⬇ Download Mobile App (APK)
@@ -66,11 +219,11 @@
       </div>
       <div id="pc-install-tip" class="pc-tip"></div>
       <p class="note">Android APK • Windows / Desktop PWA • Always latest release</p>
-    </div>
+    </section>
 
     <div class="card">
-      <h2>How the Robot Works</h2>
-      <p style="color:#cbd5e1;">PipTraderAI monitors live market ticks on 1M and 5M timeframes, calculates high-probability scalping entries, and sends automated buy/sell orders directly to your connected MetaTrader 5 bridge with built-in risk management.</p>
+      <h2>How PipTraderAI Works</h2>
+      <p style="color:#cbd5e1;">PipTraderAI monitors live market ticks on 1M and 5M timeframes, calculates high-probability bullish &amp; bearish scalping entries, and sends automated buy/sell orders directly to your connected MetaTrader 5 bridge with built-in risk management.</p>
     </div>
 
     <div class="card">
@@ -78,7 +231,7 @@
       <ol>
         <li><strong>Download the App:</strong> Tap the Download button above to get the Android APK or install the PC Desktop App.</li>
         <li><strong>Install on Android:</strong> Open the downloaded APK and allow installation from your browser if prompted.</li>
-        <li><strong>Connect Your MT5 Bridge:</strong> Open PipTraderAI, enter your self-hosted MT5 Bridge URL (local IP or Cloudflare/ngrok tunnel), and test the connection.</li>
+        <li><strong>Connect Your MT5 Bridge:</strong> Open PipTraderAI, enter your self-hosted MT5 Bridge URL (local IP or Cloudflare/ngrok tunnel), and run a dry-run check.</li>
         <li><strong>Start Trading:</strong> Choose your broker symbol, set your lot size, and activate the scalping robot.</li>
       </ol>
     </div>
@@ -101,7 +254,10 @@
       });
 
       function switchToTradingApp() {
-        try { localStorage.setItem('pip_hommie_installed', 'true'); } catch (_) {}
+        try {
+          localStorage.setItem('piptrader_installed', 'true');
+          localStorage.setItem('pip_hommie_installed', 'true');
+        } catch (_) {}
         window.location.replace('./app/src/main/assets/index.html?app=true');
       }
 
