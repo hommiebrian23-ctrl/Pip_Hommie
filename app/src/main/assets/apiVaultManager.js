@@ -252,36 +252,52 @@
         var connectBtn = document.getElementById('mt5-connect-btn');
 
         if (info) {
-            if (topDot) topDot.className = 'dot dot-luminous animate-pulse';
+            if (topDot) {
+                topDot.className = 'dot animate-pulse';
+                topDot.style.background = '#22c55e';
+                topDot.style.boxShadow = '0 0 8px rgba(34,197,94,0.8)';
+            }
             if (topLabel) {
-                topLabel.textContent = info.mode === 'Live' ? 'MT5 Live' : 'MT5 Bridge';
-                topLabel.className = 'text-luminous';
+                topLabel.textContent = 'Connected';
+                topLabel.className = '';
+                topLabel.style.color = '#22c55e';
             }
             if (badge) {
-                badge.textContent = 'CONNECTED • ' + String(info.mode || 'MT5').toUpperCase();
-                badge.className = 'pill pill-luminous';
+                badge.textContent = 'CONNECTED';
+                badge.className = 'pill';
+                badge.style.background = 'rgba(34,197,94,0.16)';
+                badge.style.borderColor = 'rgba(34,197,94,0.45)';
+                badge.style.color = '#22c55e';
             }
             if (brokerTag) brokerTag.textContent = '(' + info.server + ' #' + (info.login || info.accountId) + ')';
-            if (mt5BtnDot) mt5BtnDot.style.background = 'var(--buy-accent)';
+            if (mt5BtnDot) mt5BtnDot.style.background = '#22c55e';
             if (connectBtn) {
                 connectBtn.className = 'stop-cta';
                 connectBtn.textContent = 'Disconnect MT5 Bridge';
             }
         } else {
-            if (topDot) topDot.className = 'dot dot-amber';
+            if (topDot) {
+                topDot.className = 'dot dot-amber';
+                topDot.style.background = '';
+                topDot.style.boxShadow = '';
+            }
             if (topLabel) {
                 topLabel.textContent = 'Offline';
                 topLabel.className = 'text-slate-400';
+                topLabel.style.color = '';
             }
             if (badge) {
                 badge.textContent = 'DISCONNECTED';
                 badge.className = 'pill pill-amber';
+                badge.style.background = '';
+                badge.style.borderColor = '';
+                badge.style.color = '';
             }
             if (brokerTag) brokerTag.textContent = '(Ready to Sync)';
             if (mt5BtnDot) mt5BtnDot.style.background = 'var(--red-500)';
             if (connectBtn) {
                 connectBtn.className = 'luminous-cta';
-                connectBtn.textContent = 'Connect MT5 Bridge';
+                connectBtn.textContent = 'Connect MT5';
             }
         }
     }
@@ -316,7 +332,7 @@
             balEl.textContent = '$' + shownBal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         }
 
-        safeLog('[MT5 Bridge] Loading broker symbols via GET /symbols...', 'text-amber-400');
+        safeLog('[MT5 Bridge] Loading broker symbols via GET /api/symbols...', 'text-amber-400');
         adapter.getAvailableSymbols()
             .then(function (symbols) {
                 populateDynamicBrokerSymbols(symbols);
@@ -325,7 +341,7 @@
                 syncBrokerAccountAndPositions();
             })
             .catch(function (err) {
-                safeLog('[MT5 Bridge ERROR] Could not fetch /symbols: ' + err.message, 'text-luminous');
+                safeLog('[MT5 Bridge ERROR] Could not fetch /api/symbols: ' + err.message, 'text-luminous');
             });
 
         if (balanceSyncTimer) clearInterval(balanceSyncTimer);
@@ -377,7 +393,7 @@
         var exactCode = symInfo ? symInfo.code : symbol;
         var info = adapter.getConnectionInfo();
 
-        safeLog('[MT5 Bridge] POST /order: ' + side + ' ' + lot + ' ' + exactCode + ' (SL 6p / TP 12p) -> ' + info.server + '...', 'text-amber-400');
+        safeLog('[MT5 Bridge] POST /api/orders/open: ' + side + ' ' + lot + ' ' + exactCode + ' (SL 6p / TP 12p) -> ' + info.server + '...', 'text-amber-400');
 
         adapter.placeOrder({
             symbol: exactCode,
@@ -425,7 +441,7 @@
             return originalCloseById.apply(this, arguments);
         }
 
-        safeLog('[MT5 Bridge] POST /positions/close #' + pos.ticket + ' (' + pos.pair + ')...', 'text-amber-400');
+        safeLog('[MT5 Bridge] POST /api/orders/close #' + pos.ticket + ' (' + pos.pair + ')...', 'text-amber-400');
         adapter.closePosition(pos.ticket, pos.pair)
             .then(function (res) {
                 pos.pnl = Number(res.realizedPnl || pos.pnl || 0);
@@ -631,6 +647,7 @@
         }
 
         adapter.connect(connectParams).then(function (info) {
+            showMsg('', '');
             saveLastBridgeMeta(info.bridgeUrl, info.server, info.login || info.accountId, info.mode, true);
             onBrokerConnected(info);
             refreshModalView();
@@ -716,9 +733,11 @@
         '  .btn-slate { width:100%; padding:10px; border-radius:11px; border:1px solid #334155; background:#1e293b; color:#e2e8f0; font-size:12px; font-weight:700; cursor:pointer; min-height:42px; margin-top:8px; }',
         '  .msg { font-size:11.5px; padding:9px 11px; border-radius:11px; margin-bottom:10px; display:none; line-height:1.45; word-break:break-word; white-space:pre-wrap; }',
         '  .msg.err { display:block; background:rgba(255,23,68,0.15); border:1px solid rgba(255,59,92,0.45); color:#ff7a92; }',
-        '  .msg.ok { display:block; background:rgba(34,211,238,0.14); border:1px solid rgba(34,211,238,0.38); color:#22d3ee; }',
+        '  .msg.ok { display:block; background:rgba(34,197,94,0.14); border:1px solid rgba(34,197,94,0.42); color:#4ade80; }',
         '  .badge { font-size:10px; font-weight:700; padding:3px 9px; border-radius:999px; background:rgba(34,211,238,0.14); border:1px solid rgba(34,211,238,0.35); color:#22d3ee; }',
-        '  .acct-box { display:none; background:#0d111b; border:1px solid rgba(34,211,238,0.28); border-radius:12px; padding:10px 12px; margin-bottom:10px; font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:#cbd5e1; line-height:1.6; }',
+        '  .conn-pill { font-size:10.5px; font-weight:700; padding:3px 9px; border-radius:999px; background:rgba(148,163,184,0.12); border:1px solid rgba(148,163,184,0.28); color:#94a3b8; }',
+        '  .conn-pill.connected { background:rgba(34,197,94,0.16); border-color:rgba(34,197,94,0.45); color:#22c55e; }',
+        '  .acct-box { display:none; background:#0d111b; border:1px solid rgba(34,197,94,0.32); border-radius:12px; padding:10px 12px; margin-bottom:10px; font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:#cbd5e1; line-height:1.6; }',
         '  .acct-box.show { display:block; }',
         '  .dry-box { display:none; background:#090d16; border:1px solid #1e293b; border-radius:12px; padding:10px 12px; margin-top:10px; font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:#e2e8f0; line-height:1.55; white-space:pre-wrap; word-break:break-word; }',
         '  .dry-box.show { display:block; }',
@@ -737,10 +756,10 @@
         '    <div id="step-mt5">',
         '      <div class="row" style="margin-bottom:8px;">',
         '        <span class="badge">Provider: mt5Bridge</span>',
-        '        <span style="font-size:10.5px;color:#94a3b8;" id="m-conn-state">Not Connected</span>',
+        '        <span class="conn-pill" id="m-conn-state">Not Connected</span>',
         '      </div>',
         '      <div id="m-account-strip" class="acct-box"></div>',
-        '      <p class="sub" style="margin-top:0;">Connect to your self-hosted FastAPI MetaTrader 5 Bridge for live ticks, OHLCV rates, broker symbols, and order execution.</p>',
+        '      <p class="sub" style="margin-top:0;">Connect to your self-hosted FastAPI MetaTrader 5 Bridge (/api/*) for live ticks, OHLCV candles, broker symbols, and order execution.</p>',
         '      <div class="field">',
         '        <label class="lbl" for="m-bridge-url">MT5 Bridge URL</label>',
         '        <input id="m-bridge-url" class="inp" type="url" inputmode="url" placeholder="http://127.0.0.1:8000">',
@@ -748,7 +767,7 @@
         '      </div>',
         '      <div class="field">',
         '        <label class="lbl" for="m-bridge-key">X-API-Key Header (Optional)</label>',
-        '        <input id="m-bridge-key" class="inp" type="password" placeholder="Leave blank if bridge auth is disabled">',
+        '        <input id="m-bridge-key" class="inp" type="password" autocomplete="new-password" placeholder="Leave blank if bridge auth is disabled">',
         '      </div>',
         '      <button type="button" id="m-connect-btn" class="cta">Connect MT5 Bridge</button>',
         '      <button type="button" id="m-dry-run-btn" class="test-cta">Test Bridge &amp; Robot Engine</button>',
@@ -770,6 +789,13 @@
         }
         el.className = 'msg ' + (kind === 'ok' ? 'ok' : 'err');
         el.textContent = text;
+    }
+
+    function setModalConnBadge(isConnected, labelText) {
+        var stateEl = shadow.getElementById('m-conn-state');
+        if (!stateEl) return;
+        stateEl.textContent = labelText || (isConnected ? 'Connected' : 'Not Connected');
+        stateEl.className = isConnected ? 'conn-pill connected' : 'conn-pill';
     }
 
     function updateModalAccountStrip(info) {
@@ -816,15 +842,6 @@
         } catch (_) {}
     }
 
-    function readLastBridgeMeta() {
-        try {
-            var raw = localStorage.getItem(LAST_BRIDGE_META_KEY);
-            return raw ? JSON.parse(raw) : null;
-        } catch (_) {
-            return null;
-        }
-    }
-
     function hydrateBridgeInputs() {
         var urlInput = shadow.getElementById('m-bridge-url');
         var keyInput = shadow.getElementById('m-bridge-key');
@@ -834,14 +851,13 @@
 
     function refreshModalView() {
         var info = adapter.getConnectionInfo();
-        var stateEl = shadow.getElementById('m-conn-state');
-        if (stateEl) {
-            stateEl.textContent = info
-                ? 'Connected: ' + info.server + ' #' + (info.login || info.accountId)
-                : 'Not Connected';
-            stateEl.style.color = info ? '#22d3ee' : '#94a3b8';
+        if (info) {
+            setModalConnBadge(true, 'Connected');
+            updateModalAccountStrip(info);
+        } else {
+            setModalConnBadge(false, 'Not Connected');
+            updateModalAccountStrip(null);
         }
-        updateModalAccountStrip(info);
     }
 
     function openBridgeModal() {
@@ -872,7 +888,7 @@
         if (e.target === shadow.getElementById('m-backdrop')) closeBridgeModal();
     });
 
-    // Save & Connect to FastAPI MT5 Bridge
+    // Save & Connect to FastAPI MT5 Bridge (GET /api/health + GET /api/account)
     shadow.getElementById('m-connect-btn').addEventListener('click', function () {
         var btn = shadow.getElementById('m-connect-btn');
         var bridgeUrl = cfg.setMt5BridgeUrl(shadow.getElementById('m-bridge-url').value);
@@ -887,16 +903,19 @@
             bridgeUrl: bridgeUrl,
             apiKey: apiKey
         }).then(function (info) {
+            showMsg('', '');
             saveLastBridgeMeta(info.bridgeUrl, info.server, info.login || info.accountId, info.mode, true);
             onBrokerConnected(info);
             refreshModalView();
+            setModalConnBadge(true, 'Connected');
             showMsg(
-                'Connected to ' + info.server + ' #' + (info.login || info.accountId) +
-                ' (' + info.mode + '). Symbols, live ticks, and backtest synced.',
+                'Connected (200 OK) — ' + info.server + ' #' + (info.login || info.accountId) +
+                ' (' + info.mode + '). Symbols, live market data, and candles synced.',
                 'ok'
             );
         }).catch(function (err) {
             var errMsg = (err && err.message) ? err.message : String(err || 'Bridge connection failed');
+            setModalConnBadge(false, 'Not Connected');
             showMsg(errMsg, 'err');
             safeLog('[MT5 Bridge ERROR] ' + errMsg, 'text-luminous');
         }).finally(function () {
@@ -905,7 +924,7 @@
         });
     });
 
-    // Dry-run check: GET /health -> GET /tick/{symbol} -> GET /rates/{symbol}?timeframe=M1&count=200 -> Signal Evaluation
+    // Dry-run check: GET /api/health -> GET /api/account -> GET /api/market-data/{symbol} -> GET /api/candles/{symbol}
     // NEVER places a live order unless Auto-Trade is explicitly toggled ON.
     shadow.getElementById('m-dry-run-btn').addEventListener('click', function () {
         var btn = shadow.getElementById('m-dry-run-btn');
@@ -920,7 +939,11 @@
         btn.textContent = 'Running Dry-Run Check...';
         showMsg('', '');
         outBox.className = 'dry-box show';
-        outBox.textContent = '1/3 Checking GET ' + bridgeUrl + '/health ...\n2/3 Fetching live tick for ' + activeSymbol + ' ...\n3/3 Evaluating robot signal on M1 candles ...';
+        outBox.textContent =
+            '1/4 Checking GET ' + bridgeUrl + '/api/health ...\n' +
+            '2/4 Checking GET ' + bridgeUrl + '/api/account ...\n' +
+            '3/4 Fetching GET ' + bridgeUrl + '/api/market-data/' + activeSymbol + ' ...\n' +
+            '4/4 Evaluating robot signal on GET /api/candles/' + activeSymbol + ' ...';
 
         adapter.runBridgeDryRun({
             bridgeUrl: bridgeUrl,
@@ -929,7 +952,14 @@
             timeframe: 'M1',
             count: 200
         }).then(function (res) {
+            showMsg('', '');
+            setModalConnBadge(true, 'Connected');
+            if (res.account) {
+                updateModalAccountStrip(res.account);
+            }
+
             var sym = res.symbol;
+            var acc = res.account || {};
             var tick = res.tick || {};
             var ev = res.evaluation || { signal: 'WAIT', reason: 'No evaluation' };
             var symInfo = adapter.resolveSymbol(sym);
@@ -937,27 +967,28 @@
             var sigClass = ev.signal === 'BUY' ? 'sig-buy' : (ev.signal === 'SELL' ? 'sig-sell' : 'sig-wait');
 
             var summaryLines = [
-                'HEALTH : OK (' + res.health.latencyMs + 'ms) @ ' + res.health.bridgeUrl,
-                'TICK   : ' + sym + ' | Bid ' + Number(tick.bid || 0).toFixed(dec) + ' | Ask ' + Number(tick.ask || 0).toFixed(dec) + ' | Spd ' + Number(tick.spread || 0).toFixed(dec),
-                'RATES  : ' + res.candlesCount + ' ' + res.timeframe + ' bars | EMA8 ' + (ev.ema8 != null ? ev.ema8.toFixed(dec) : '-') + ' | EMA21 ' + (ev.ema21 != null ? ev.ema21.toFixed(dec) : '-') + ' | RSI14 ' + (ev.rsi14 != null ? ev.rsi14.toFixed(1) : '-'),
-                'ROBOT  : ' + ev.signal + ' — ' + ev.reason,
-                'MODE   : DRY-RUN (No order placed • Auto-Trade is ' + (autoTradeOn ? 'ON' : 'OFF') + ')'
+                'HEALTH  : 200 OK (' + res.health.latencyMs + 'ms) @ ' + res.health.bridgeUrl + '/api/health',
+                'ACCOUNT : #' + (acc.login || acc.accountId || 'MT5') + ' (' + (acc.server || 'MT5') + ') | Bal ' + Number(acc.balance || 0).toFixed(2) + ' | Eq ' + Number(acc.equity || acc.balance || 0).toFixed(2),
+                'TICK    : ' + sym + ' | Bid ' + Number(tick.bid || 0).toFixed(dec) + ' | Ask ' + Number(tick.ask || 0).toFixed(dec) + ' | Spd ' + Number(tick.spread || 0).toFixed(dec),
+                'CANDLES : ' + res.candlesCount + ' ' + res.timeframe + ' bars | EMA8 ' + (ev.ema8 != null ? ev.ema8.toFixed(dec) : '-') + ' | EMA21 ' + (ev.ema21 != null ? ev.ema21.toFixed(dec) : '-') + ' | RSI14 ' + (ev.rsi14 != null ? ev.rsi14.toFixed(1) : '-'),
+                'ROBOT   : ' + ev.signal + ' — ' + ev.reason,
+                'MODE    : DRY-RUN (No order placed • Auto-Trade is ' + (autoTradeOn ? 'ON' : 'OFF') + ')'
             ];
 
             outBox.innerHTML = '';
             summaryLines.forEach(function (line, idx) {
                 var div = document.createElement('div');
-                if (idx === 3) {
-                    div.innerHTML = 'ROBOT  : <span class="' + sigClass + '">' + ev.signal + '</span> — ' + ev.reason;
+                if (idx === 4) {
+                    div.innerHTML = 'ROBOT   : <span class="' + sigClass + '">' + ev.signal + '</span> — ' + ev.reason;
                 } else {
                     div.textContent = line;
                 }
                 outBox.appendChild(div);
             });
 
-            showMsg('Dry-run passed! Robot evaluated: ' + ev.signal + ' (no live trade placed).', 'ok');
+            showMsg('Bridge Connected (200 OK)! Robot evaluated: ' + ev.signal + ' (no live trade placed).', 'ok');
             safeLog(
-                '[DRY-RUN] /health OK (' + res.health.latencyMs + 'ms) | ' + sym +
+                '[DRY-RUN] /api/health & /api/account 200 OK (' + res.health.latencyMs + 'ms) | ' + sym +
                 ' Bid ' + Number(tick.bid || 0).toFixed(dec) + ' Ask ' + Number(tick.ask || 0).toFixed(dec) +
                 ' | Signal: ' + ev.signal + ' (' + ev.reason + ') | No live trade placed.',
                 ev.signal === 'BUY' ? 'text-buy' : (ev.signal === 'SELL' ? 'text-luminous' : 'text-amber-400')
@@ -965,6 +996,7 @@
         }).catch(function (err) {
             var errMsg = (err && err.message) ? err.message : String(err || 'Dry-run failed');
             outBox.textContent = 'DRY-RUN FAILED:\n' + errMsg;
+            if (!adapter.isConnected()) setModalConnBadge(false, 'Not Connected');
             showMsg(errMsg, 'err');
             safeLog('[DRY-RUN ERROR] ' + errMsg, 'text-luminous');
         }).finally(function () {
@@ -977,28 +1009,12 @@
         clearSavedBridgeSession();
         onBrokerDisconnected();
         refreshModalView();
-        showMsg('Disconnected from MT5 Bridge.', 'ok');
+        showMsg('', '');
     });
 
     // =========================================================================
-    // 4. AUTO-RECONNECT SAVED MT5 BRIDGE ON APP OPEN
+    // 4. INITIALIZE SAVED BRIDGE INPUTS SILENTLY (NO AUTO-FETCH BEFORE CLICK)
     // =========================================================================
-    (function autoReconnectSavedBridge() {
-        hydrateBridgeInputs();
-        var saved = readLastBridgeMeta();
-        if (!saved || !saved.connected) return;
-
-        var targetUrl = cfg.getMt5BridgeUrl();
-        safeLog('[MT5 Bridge] Auto-reconnecting to ' + targetUrl + '...', 'text-amber-400');
-        adapter.restoreSession({
-            bridgeUrl: targetUrl,
-            apiKey: cfg.getMt5BridgeApiKey()
-        }).then(function (info) {
-            onBrokerConnected(info);
-            refreshModalView();
-        }).catch(function (err) {
-            var errMsg = (err && err.message) ? err.message : String(err || 'Bridge offline');
-            safeLog('[MT5 Bridge] Auto-reconnect skipped (' + errMsg + '). Click MT5 to configure or connect.', 'text-amber-400');
-        });
-    })();
+    hydrateBridgeInputs();
+    refreshModalView();
 })();

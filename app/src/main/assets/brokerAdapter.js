@@ -1575,18 +1575,37 @@
                     return Promise.reject(e);
                 }
                 var t0 = Date.now();
-                return httpRequest('GET', resolved.url + '/health', buildHeaders(resolved.key), null)
+                return httpRequest('GET', resolved.url + '/api/health', buildHeaders(resolved.key), null)
                     .then(function (res) {
                         if (!res.ok) {
-                            throw new Error('Bridge /health failed (' + formatBridgeHttpError(res) + ')');
+                            throw new Error('GET /api/health failed (' + formatBridgeHttpError(res) + ')');
                         }
                         var data = parseJsonSafe(res.text) || { status: 'ok' };
                         return {
                             ok: true,
+                            status: res.status,
                             latencyMs: Date.now() - t0,
                             data: data,
                             bridgeUrl: resolved.url
                         };
+                    });
+            },
+
+            getStatus: function (cfg) {
+                var resolved;
+                try {
+                    resolved = cfg && (cfg.bridgeUrl || cfg.apiKey !== undefined)
+                        ? resolveConfigUrlAndKey(cfg)
+                        : { url: bridgeUrl || resolveConfigUrlAndKey({}).url, key: apiKey };
+                } catch (e) {
+                    return Promise.reject(e);
+                }
+                return httpRequest('GET', resolved.url + '/api/status', buildHeaders(resolved.key), null)
+                    .then(function (res) {
+                        if (!res.ok) {
+                            throw new Error('GET /api/status failed (' + formatBridgeHttpError(res) + ')');
+                        }
+                        return parseJsonSafe(res.text) || { status: 'ok' };
                     });
             },
 
@@ -1626,22 +1645,26 @@
                     };
                 }
 
-                return httpRequest('GET', bridgeUrl + '/health', buildHeaders(), null)
+                return httpRequest('GET', bridgeUrl + '/api/health', buildHeaders(), null)
                     .then(function (hRes) {
                         if (!hRes.ok) {
-                            throw new Error('Bridge /health failed (' + formatBridgeHttpError(hRes) + ')');
+                            throw new Error('GET /api/health failed (' + formatBridgeHttpError(hRes) + ')');
                         }
                         if (!loginPayload) {
                             return null;
                         }
-                        return httpRequest('POST', bridgeUrl + '/connect', buildHeaders(), loginPayload)
+                        return httpRequest('POST', bridgeUrl + '/api/connect', buildHeaders(), loginPayload)
                             .then(function (cRes) {
                                 if (cRes.status === 404 || cRes.status === 405) {
-                                    return httpRequest('POST', bridgeUrl + '/login', buildHeaders(), loginPayload);
+                                    return httpRequest('POST', bridgeUrl + '/api/login', buildHeaders(), loginPayload);
                                 }
                                 return cRes;
                             })
                             .then(function (lRes) {
+                                if (lRes.status === 404 || lRes.status === 405) {
+                                    // Bridge uses already-authenticated local MT5 terminal session
+                                    return null;
+                                }
                                 if (!lRes.ok) {
                                     throw new Error('Bridge MT5 login failed (' + formatBridgeHttpError(lRes) + ')');
                                 }
@@ -1649,13 +1672,13 @@
                             });
                     })
                     .then(function (loginData) {
-                        return httpRequest('GET', bridgeUrl + '/account', buildHeaders(), null)
+                        return httpRequest('GET', bridgeUrl + '/api/account', buildHeaders(), null)
                             .then(function (aRes) {
                                 if (!aRes.ok) {
                                     if (loginData && (loginData.login != null || loginData.balance != null)) {
                                         return parseAccountResponse(loginData, fallbackServerVal, options.mode);
                                     }
-                                    throw new Error('Bridge /account failed (' + formatBridgeHttpError(aRes) + ')');
+                                    throw new Error('GET /api/account failed (' + formatBridgeHttpError(aRes) + ')');
                                 }
                                 var data = parseJsonSafe(aRes.text) || {};
                                 return parseAccountResponse(data, fallbackServerVal, options.mode);
@@ -1680,10 +1703,10 @@
             },
 
             getAvailableSymbols: function () {
-                return httpRequest('GET', bridgeUrl + '/symbols', buildHeaders(), null)
+                return httpRequest('GET', bridgeUrl + '/api/symbols', buildHeaders(), null)
                     .then(function (res) {
                         if (!res.ok) {
-                            throw new Error('Bridge /symbols failed (' + formatBridgeHttpError(res) + ')');
+                            throw new Error('GET /api/symbols failed (' + formatBridgeHttpError(res) + ')');
                         }
                         var data = parseJsonSafe(res.text) || [];
                         var items = Array.isArray(data) ? data : (data.symbols || data.data || []);
@@ -1735,13 +1758,13 @@
                     targetUrl = resolved.url;
                     hdrs = buildHeaders(resolved.key);
                 }
-                return httpRequest('GET', targetUrl + '/tick/' + encodeURIComponent(symbolCode), hdrs, null)
+                return httpRequest('GET', targetUrl + '/api/market-data/' + encodeURIComponent(symbolCode), hdrs, null)
                     .then(function (res) {
                         if (!res.ok) {
-                            throw new Error('Bridge /tick/' + symbolCode + ' failed (' + formatBridgeHttpError(res) + ')');
+                            throw new Error('GET /api/market-data/' + symbolCode + ' failed (' + formatBridgeHttpError(res) + ')');
                         }
                         var raw = parseJsonSafe(res.text) || {};
-                        var q = raw.tick || raw.data || raw;
+                        var q = raw.tick || raw.market_data || raw.data || raw;
                         var bid = Number(q.bid || q.last || 0);
                         var ask = Number(q.ask || bid);
                         var meta = inferDecimalsAndPip(symbolCode, bid);
@@ -1794,13 +1817,13 @@
                     hdrs = buildHeaders(resolved.key);
                 }
                 var qs = 'timeframe=' + encodeURIComponent(tf) + '&count=' + encodeURIComponent(String(cnt));
-                return httpRequest('GET', targetUrl + '/rates/' + encodeURIComponent(symbolCode) + '?' + qs, hdrs, null)
+                return httpRequest('GET', targetUrl + '/api/candles/' + encodeURIComponent(symbolCode) + '?' + qs, hdrs, null)
                     .then(function (res) {
                         if (!res.ok) {
-                            throw new Error('Bridge /rates/' + symbolCode + ' failed (' + formatBridgeHttpError(res) + ')');
+                            throw new Error('GET /api/candles/' + symbolCode + ' failed (' + formatBridgeHttpError(res) + ')');
                         }
                         var data = parseJsonSafe(res.text) || [];
-                        var rawList = Array.isArray(data) ? data : (data.rates || data.candles || data.data || data.bars || []);
+                        var rawList = Array.isArray(data) ? data : (data.candles || data.rates || data.data || data.bars || []);
                         return normalizeCandles(rawList);
                     });
             },
@@ -1809,15 +1832,16 @@
                 var payload = {
                     symbol: order.symbol,
                     action: String(order.side || 'BUY').toUpperCase(),
+                    side: String(order.side || 'BUY').toUpperCase(),
                     volume: Number(order.lotSize || 0.01),
                     sl: Number(order.slPrice || 0),
                     tp: Number(order.tpPrice || 0),
                     magic: Number(order.magic || 234000),
                     comment: String(order.comment || 'PipTraderAI')
                 };
-                return httpRequest('POST', bridgeUrl + '/order', buildHeaders(), payload).then(function (res) {
+                return httpRequest('POST', bridgeUrl + '/api/orders/open', buildHeaders(), payload).then(function (res) {
                     if (!res.ok) {
-                        throw new Error('Bridge /order failed (' + formatBridgeHttpError(res) + ')');
+                        throw new Error('POST /api/orders/open failed (' + formatBridgeHttpError(res) + ')');
                     }
                     var raw = parseJsonSafe(res.text) || {};
                     var data = raw.order || raw.result || raw.data || raw;
@@ -1842,16 +1866,10 @@
                 if (symbolCode) payload.symbol = symbolCode;
                 if (partialVolume && Number(partialVolume) > 0) payload.volume = Number(partialVolume);
 
-                return httpRequest('POST', bridgeUrl + '/positions/close', buildHeaders(), payload)
-                    .then(function (res) {
-                        if (res.status === 404 || res.status === 405) {
-                            return httpRequest('POST', bridgeUrl + '/order', buildHeaders(), Object.assign({ action: 'CLOSE' }, payload));
-                        }
-                        return res;
-                    })
+                return httpRequest('POST', bridgeUrl + '/api/orders/close', buildHeaders(), payload)
                     .then(function (res) {
                         if (!res.ok) {
-                            throw new Error('Bridge /positions/close failed (' + formatBridgeHttpError(res) + ')');
+                            throw new Error('POST /api/orders/close failed (' + formatBridgeHttpError(res) + ')');
                         }
                         var raw = parseJsonSafe(res.text) || {};
                         var data = raw.result || raw.data || raw;
@@ -1875,10 +1893,10 @@
                     magic: Number(params.magic || 234000),
                     comment: String(params.comment || 'PipTraderAI')
                 };
-                return httpRequest('POST', bridgeUrl + '/order', buildHeaders(), payload)
+                return httpRequest('POST', bridgeUrl + '/api/orders/modify', buildHeaders(), payload)
                     .then(function (res) {
                         if (res.status === 404 || res.status === 405 || res.status === 422) {
-                            return httpRequest('POST', bridgeUrl + '/positions/modify', buildHeaders(), payload);
+                            return httpRequest('POST', bridgeUrl + '/api/positions/modify', buildHeaders(), payload);
                         }
                         return res;
                     })
@@ -1898,7 +1916,7 @@
             },
 
             getOpenPositions: function () {
-                return httpRequest('GET', bridgeUrl + '/positions', buildHeaders(), null).then(function (res) {
+                return httpRequest('GET', bridgeUrl + '/api/positions', buildHeaders(), null).then(function (res) {
                     if (!res.ok) return [];
                     var data = parseJsonSafe(res.text) || [];
                     var list = Array.isArray(data) ? data : (data.positions || data.data || []);
@@ -1919,10 +1937,17 @@
                 });
             },
 
-            getAccountBalance: function () {
-                return httpRequest('GET', bridgeUrl + '/account', buildHeaders(), null).then(function (res) {
+            getAccountBalance: function (overrideCfg) {
+                var targetUrl = bridgeUrl;
+                var hdrs = buildHeaders();
+                if (overrideCfg && (overrideCfg.bridgeUrl || overrideCfg.apiKey !== undefined)) {
+                    var resolved = resolveConfigUrlAndKey(overrideCfg);
+                    targetUrl = resolved.url;
+                    hdrs = buildHeaders(resolved.key);
+                }
+                return httpRequest('GET', targetUrl + '/api/account', hdrs, null).then(function (res) {
                     if (!res.ok) {
-                        throw new Error('Bridge /account failed (' + formatBridgeHttpError(res) + ')');
+                        throw new Error('GET /api/account failed (' + formatBridgeHttpError(res) + ')');
                     }
                     var data = parseJsonSafe(res.text) || {};
                     return parseAccountResponse(data);
@@ -2072,6 +2097,13 @@
             return evaluateRobotSignalFromCandles(candles);
         },
 
+        getBridgeStatus: function (opts) {
+            var probe = activeProvider && typeof activeProvider.getStatus === 'function'
+                ? activeProvider
+                : createMt5BridgeProvider();
+            return probe.getStatus(opts);
+        },
+
         runBridgeDryRun: function (opts) {
             var cfg = opts || {};
             var probe = createMt5BridgeProvider();
@@ -2083,13 +2115,18 @@
             var timeframe = String(cfg.timeframe || 'M1').trim().toUpperCase();
             var count = Number(cfg.count || 200);
             var healthResult = null;
+            var accountResult = null;
             var resolvedSymbol = requestedSymbol;
             var tickResult = null;
 
             return probe.checkHealth(bridgeCfg)
                 .then(function (h) {
                     healthResult = h;
-                    // Resolve broker-specific symbol (e.g. XAUUSD -> XAUUSDm) via /symbols if available
+                    return probe.getAccountBalance(bridgeCfg);
+                })
+                .then(function (acc) {
+                    accountResult = acc;
+                    // Resolve broker-specific symbol (e.g. XAUUSD -> XAUUSDm) via GET /api/symbols if available
                     var symHeaders = {
                         'Accept': 'application/json',
                         'ngrok-skip-browser-warning': 'true'
@@ -2102,7 +2139,7 @@
                                 : '')
                     ).trim();
                     if (effectiveKey) symHeaders['X-API-Key'] = effectiveKey;
-                    return httpRequest('GET', h.bridgeUrl + '/symbols', symHeaders, null).then(function (sRes) {
+                    return httpRequest('GET', healthResult.bridgeUrl + '/api/symbols', symHeaders, null).then(function (sRes) {
                         if (!sRes.ok) return null;
                         var raw = parseJsonSafe(sRes.text) || [];
                         var list = Array.isArray(raw) ? raw : (raw.symbols || raw.data || []);
@@ -2128,6 +2165,7 @@
                     var evaluation = evaluateRobotSignalFromCandles(candles);
                     return {
                         health: healthResult,
+                        account: accountResult,
                         symbol: resolvedSymbol,
                         tick: tickResult,
                         timeframe: timeframe,
