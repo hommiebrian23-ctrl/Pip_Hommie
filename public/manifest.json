@@ -1,6 +1,6 @@
 {
-  "name": "Pip Hommie Trading Robot",
-  "short_name": "Pip Hommie",
+  "name": "PipTraderAI",
+  "short_name": "PipTraderAI",
   "description": "Automated MT5 scalping robot with live broker execution and historical backtesting.",
   "start_url": "./?app=true",
   "scope": "./",

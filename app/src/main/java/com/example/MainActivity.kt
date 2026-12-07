@@ -46,11 +46,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
-import java.net.Inet4Address
-import java.net.Inet6Address
-import java.net.InetAddress
+import java.net.HttpURLConnection
 import java.net.URL
-import javax.net.ssl.HttpsURLConnection
 import org.json.JSONObject
 
 private const val WEB_TAG = "PipTraderWebHost"
@@ -164,33 +161,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun isBlockedHostAddress(address: InetAddress): Boolean {
-        if (address.isAnyLocalAddress ||
-            address.isLoopbackAddress ||
-            address.isLinkLocalAddress ||
-            address.isSiteLocalAddress ||
-            address.isMulticastAddress
-        ) {
-            return true
-        }
-        val bytes = address.address
-        if (address is Inet4Address && bytes.size == 4) {
-            val b0 = bytes[0].toInt() and 0xFF
-            val b1 = bytes[1].toInt() and 0xFF
-            // Block 0.0.0.0/8, CGNAT 100.64.0.0/10, and reserved 240.0.0.0/4
-            if (b0 == 0 || (b0 == 100 && b1 in 64..127) || b0 >= 240) {
-                return true
-            }
-        } else if (address is Inet6Address && bytes.size == 16) {
-            val b0 = bytes[0].toInt() and 0xFF
-            // Block Unique Local Addresses fc00::/7
-            if ((b0 and 0xFE) == 0xFC) {
-                return true
-            }
-        }
-        return false
-    }
-
     private fun readBoundedBytes(stream: java.io.InputStream): String {
         val buffer = ByteArray(8192)
         val out = ByteArrayOutputStream()
@@ -214,10 +184,10 @@ class MainActivity : ComponentActivity() {
         fun isNativeApk(): Boolean = true
 
         @JavascriptInterface
-        fun getTickerAllBaseUrl(): String = AppConfig.tickerAllBaseUrl
+        fun getMt5BridgeUrl(): String = AppConfig.mt5BridgeUrl
 
         @JavascriptInterface
-        fun getTickerAllApiKey(): String = AppConfig.tickerAllApiKey
+        fun getMt5BridgeApiKey(): String = AppConfig.mt5BridgeApiKey
 
         @JavascriptInterface
         fun hasAppAccessPassword(): Boolean = AppConfig.hasConfiguredAccessPassword()
@@ -266,30 +236,27 @@ class MainActivity : ComponentActivity() {
             body: String
         ) {
             lifecycleScope.launch(Dispatchers.IO) {
-                var conn: HttpsURLConnection? = null
+                var conn: HttpURLConnection? = null
                 try {
                     val cleanMethod = method.trim().uppercase()
                     if (cleanMethod !in ALLOWED_HTTP_METHODS) {
                         throw IllegalArgumentException("Unsupported HTTP method.")
                     }
                     val parsedUrl = URL(url.trim())
-                    if (!parsedUrl.protocol.equals("https", ignoreCase = true)) {
-                        throw IllegalArgumentException("Only HTTPS broker endpoints are permitted.")
+                    val protocol = parsedUrl.protocol.lowercase()
+                    if (protocol != "https" && protocol != "http") {
+                        throw IllegalArgumentException("Only HTTP/HTTPS MT5 Bridge endpoints are permitted.")
                     }
                     val host = parsedUrl.host.orEmpty().trim()
-                    if (host.isEmpty() || host.equals("localhost", ignoreCase = true)) {
-                        throw IllegalArgumentException("Invalid or private broker host.")
-                    }
-                    val resolved = InetAddress.getAllByName(host)
-                    if (resolved.isEmpty() || resolved.any { isBlockedHostAddress(it) }) {
-                        throw SecurityException("Connections to private or local network hosts are blocked.")
+                    if (host.isEmpty()) {
+                        throw IllegalArgumentException("Invalid MT5 Bridge host.")
                     }
 
-                    conn = (parsedUrl.openConnection() as HttpsURLConnection).apply {
+                    conn = (parsedUrl.openConnection() as HttpURLConnection).apply {
                         requestMethod = cleanMethod
                         connectTimeout = 15_000
                         readTimeout = 15_000
-                        instanceFollowRedirects = false
+                        instanceFollowRedirects = true
                         doInput = true
                         setRequestProperty("Accept", "application/json")
                     }
@@ -436,7 +403,7 @@ private fun PipTraderWebHostScreen(
                     databaseEnabled = true
                     allowFileAccess = false
                     allowContentAccess = true
-                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     useWideViewPort = true
                     loadWithOverviewMode = true
                 }

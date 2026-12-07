@@ -1,36 +1,42 @@
 /**
  * ============================================================================
- * PIPTRADER AI — SIMPLE MOBILE LOGIN (PERSONAL PASSWORD + MT5 ONLY)
+ * PIPTRADER AI — MT5 BRIDGE CONNECTION & LIVE ROBOT WIRING (apiVaultManager.js)
  * ============================================================================
- * - Zero API Key or API URL inputs anywhere in the mobile app UI or Settings.
- * - Step 1 (App Unlock): Validates personal password against APP_ACCESS_PASSWORD
- *   from central config and remembers unlocked state on this device.
- * - Step 2 (MT5 Account Connection): Clean Demo/Live + Server + Account Number
- *   + MT5 Master Password form that calls POST /v1/sessions using the hidden
- *   TICKERALL_API_KEY in the background.
- * - Preserves the existing app UI, themes, navigation, backtest engine, and
- *   inbuilt scalping engine 100% untouched.
+ * - Active provider: `mt5Bridge` (self-hosted FastAPI MetaTrader 5 Bridge).
+ * - Editable MT5 Bridge URL (default http://127.0.0.1:8000; supports LAN IPs
+ *   and Cloudflare/ngrok tunnels) + optional X-API-Key header in Settings UI.
+ * - "Test Bridge & Robot Engine" dry-run button: verifies GET /health, fetches
+ *   one live tick (GET /tick/{symbol}), and logs the robot's current signal
+ *   evaluation (BUY / SELL / WAIT) without placing any live trade.
+ * - Preserves the existing dashboard UI, themes, navigation, backtest tab,
+ *   and single trading robot toggle untouched.
  * ============================================================================
  */
-(function initMobileLoginAndMt5Wiring() {
+(function initMt5BridgeWiring() {
     'use strict';
 
     var cfg = window.PipTraderConfig;
     var adapter = window.PipTraderBrokerAdapter;
     if (!cfg || !adapter) return;
 
-    var LAST_MT5_META_KEY = 'piptrader_last_mt5_meta';
+    var LAST_BRIDGE_META_KEY = 'piptrader_last_mt5_bridge_meta';
 
     // =========================================================================
-    // 1. LIVE ENGINE WIRING (ZERO FAKE SIMULATIONS WHEN CONNECTED)
+    // 1. LIVE ENGINE WIRING (FASTAPI MT5 BRIDGE)
     // =========================================================================
     var originalPairOptionsHtml = null;
     var balanceSyncTimer = null;
+    var bridgeEaTimer = null;
+    var bridgeEaBusy = false;
+    var lastTradedCandleTs = 0;
+    var lastLoggedWaitKey = '';
+    var breakEvenModifiedTickets = {};
     var activeTickSymbol = null;
-    var originalOpenScalp = window.openScalpPosition;
+
     var originalCloseById = window.closePositionById;
     var originalCloseAll = window.closeAllPositions;
     var originalStartEA = window.startScalpingEA;
+    var originalStopEA = window.stopScalpingEA;
     var originalStartPriceTicker = window.startPriceTicker;
 
     window.startPriceTicker = function () {
@@ -129,7 +135,7 @@
             if (tick.symbol !== activeTickSymbol) return;
             updateQuoteStrip(symInfo, tick);
         }).catch(function (err) {
-            safeLog('[MT5] Tick stream warning (' + symInfo.code + '): ' + err.message, 'text-amber-400');
+            safeLog('[MT5 Bridge] Tick warning (' + symInfo.code + '): ' + err.message, 'text-amber-400');
         });
     }
 
@@ -177,12 +183,13 @@
         adapter.getAccountBalance().then(function (bal) {
             var balEl = document.getElementById('ea-balance');
             var pnlEl = document.getElementById('ea-pnl');
-            if (typeof bal.equity === 'number') {
+            var shownEquity = typeof bal.equity === 'number' && bal.equity > 0 ? bal.equity : bal.balance;
+            if (typeof shownEquity === 'number') {
                 if (typeof accountBalance !== 'undefined') {
-                    accountBalance = Number(bal.equity.toFixed(2));
+                    accountBalance = Number(shownEquity.toFixed(2));
                 }
                 if (balEl) {
-                    balEl.textContent = '$' + bal.equity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    balEl.textContent = '$' + shownEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                 }
             }
             if (pnlEl && typeof bal.unrealizedPnl === 'number') {
@@ -190,6 +197,7 @@
                 pnlEl.textContent = (u >= 0 ? '+' : '-') + '$' + Math.abs(u).toFixed(2);
                 pnlEl.className = u >= 0 ? 'pnl-pos' : 'pnl-neg';
             }
+            updateModalAccountStrip(bal);
         }).catch(function () {});
 
         adapter.getOpenPositions().then(function (remoteList) {
@@ -197,13 +205,16 @@
             var listRef = getLivePositionsRef();
             if (!listRef) return;
             var info = adapter.getConnectionInfo();
-            var brokerLabel = info ? (info.server + ' (' + info.mode + ')') : 'MT5 Live';
+            var brokerLabel = info ? (info.server + ' (' + info.mode + ')') : 'MT5 Bridge';
+            var remoteTicketMap = {};
+
             remoteList.forEach(function (r) {
+                remoteTicketMap[String(r.ticket)] = true;
                 var found = listRef.find(function (p) { return String(p.ticket) === String(r.ticket); });
                 if (found) {
-                    if (typeof r.pnl === 'number') {
-                        found.pnl = Number(r.pnl.toFixed(2));
-                    }
+                    if (typeof r.pnl === 'number') found.pnl = Number(r.pnl.toFixed(2));
+                    if (typeof r.sl === 'number') found.sl = r.sl;
+                    if (typeof r.tp === 'number') found.tp = r.tp;
                 } else if (r.ticket) {
                     listRef.unshift({
                         id: 'LIVE-' + r.ticket,
@@ -212,12 +223,22 @@
                         side: r.side === 'SELL' ? 'SELL' : 'BUY',
                         lot: Number(r.lot || 0.01),
                         entry: Number(r.entry || 0),
+                        sl: Number(r.sl || 0),
+                        tp: Number(r.tp || 0),
                         pnl: Number((r.pnl || 0).toFixed(2)),
                         broker: brokerLabel,
                         isLiveApi: true
                     });
                 }
             });
+
+            // Remove live positions that were closed externally (SL/TP hit on MT5)
+            for (var i = listRef.length - 1; i >= 0; i--) {
+                if (listRef[i].isLiveApi && !remoteTicketMap[String(listRef[i].ticket)]) {
+                    listRef.splice(i, 1);
+                }
+            }
+
             if (typeof window.renderPositions === 'function') window.renderPositions();
         }).catch(function () {});
     }
@@ -233,14 +254,14 @@
         if (info) {
             if (topDot) topDot.className = 'dot dot-luminous animate-pulse';
             if (topLabel) {
-                topLabel.textContent = info.mode === 'Live' ? 'MT5 Live' : 'MT5 Demo';
+                topLabel.textContent = info.mode === 'Live' ? 'MT5 Live' : 'MT5 Bridge';
                 topLabel.className = 'text-luminous';
             }
             if (badge) {
-                badge.textContent = 'CONNECTED • ' + String(info.mode || 'DEMO').toUpperCase();
+                badge.textContent = 'CONNECTED • ' + String(info.mode || 'MT5').toUpperCase();
                 badge.className = 'pill pill-luminous';
             }
-            if (brokerTag) brokerTag.textContent = '(' + info.server + ' #' + info.accountId + ')';
+            if (brokerTag) brokerTag.textContent = '(' + info.server + ' #' + (info.login || info.accountId) + ')';
             if (mt5BtnDot) mt5BtnDot.style.background = 'var(--buy-accent)';
             if (connectBtn) {
                 connectBtn.className = 'stop-cta';
@@ -260,7 +281,7 @@
             if (mt5BtnDot) mt5BtnDot.style.background = 'var(--red-500)';
             if (connectBtn) {
                 connectBtn.className = 'luminous-cta';
-                connectBtn.textContent = 'Connect MT5 Account';
+                connectBtn.textContent = 'Connect MT5 Bridge';
             }
         }
     }
@@ -271,32 +292,40 @@
             eaTickInterval = null;
         }
         if (typeof mt5Connected !== 'undefined') mt5Connected = true;
-        if (typeof connectedBroker !== 'undefined') connectedBroker = info.server;
-        if (typeof connectedServer !== 'undefined') connectedServer = info.server;
+        if (typeof connectedBroker !== 'undefined') connectedBroker = info.server || 'MT5 Bridge';
+        if (typeof connectedServer !== 'undefined') connectedServer = info.server || 'MT5 Bridge';
         if (typeof accountBalance !== 'undefined' && typeof info.balance === 'number') {
-            accountBalance = Number(info.balance.toFixed(2));
+            accountBalance = Number((info.equity || info.balance).toFixed(2));
         }
 
         syncHeaderForLiveApi(info);
+        updateModalAccountStrip(info);
         if (typeof window.renderPositions === 'function') window.renderPositions();
-        safeLog('[MT5] Connected: ' + info.server + ' (' + info.mode + ') Account #' + info.accountId + ' | Balance: ' + Number(info.balance || 0).toFixed(2) + ' ' + info.currency, 'text-buy');
-        safeToast('MT5 Connected (' + info.mode + ')');
+        safeLog(
+            '[MT5 Bridge] Connected: ' + info.server + ' #' + (info.login || info.accountId) +
+            ' (' + info.mode + ') | Balance: ' + Number(info.balance || 0).toFixed(2) +
+            ' | Equity: ' + Number(info.equity || info.balance || 0).toFixed(2) +
+            ' | Margin: ' + Number(info.margin || 0).toFixed(2) + ' ' + (info.currency || 'USD'),
+            'text-buy'
+        );
+        safeToast('MT5 Bridge Connected (' + info.server + ')');
 
         var balEl = document.getElementById('ea-balance');
         if (balEl) {
-            balEl.textContent = '$' + Number(info.balance || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            var shownBal = typeof info.equity === 'number' && info.equity > 0 ? info.equity : Number(info.balance || 0);
+            balEl.textContent = '$' + shownBal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         }
 
-        safeLog('[MT5] Loading tradable symbols from ' + info.server + '...', 'text-amber-400');
+        safeLog('[MT5 Bridge] Loading broker symbols via GET /symbols...', 'text-amber-400');
         adapter.getAvailableSymbols()
             .then(function (symbols) {
                 populateDynamicBrokerSymbols(symbols);
-                safeLog('[MT5] Loaded ' + symbols.length + ' live instruments (Metals, Crypto, Forex, Indices).', 'text-luminous');
+                safeLog('[MT5 Bridge] Loaded ' + symbols.length + ' broker instruments (Metals, Crypto, Forex, Indices).', 'text-luminous');
                 window.dispatchEvent(new CustomEvent('piptrader:broker-symbols-updated', { detail: { symbols: symbols, info: info } }));
                 syncBrokerAccountAndPositions();
             })
             .catch(function (err) {
-                safeLog('[MT5 ERROR] Could not fetch symbols: ' + err.message, 'text-luminous');
+                safeLog('[MT5 Bridge ERROR] Could not fetch /symbols: ' + err.message, 'text-luminous');
             });
 
         if (balanceSyncTimer) clearInterval(balanceSyncTimer);
@@ -307,6 +336,7 @@
         if (balanceSyncTimer) clearInterval(balanceSyncTimer);
         balanceSyncTimer = null;
         activeTickSymbol = null;
+        breakEvenModifiedTickets = {};
         if (typeof eaRunning !== 'undefined' && eaRunning && typeof window.stopScalpingEA === 'function') {
             window.stopScalpingEA();
         }
@@ -316,10 +346,11 @@
         if (typeof connectedServer !== 'undefined') connectedServer = '';
         restoreDefaultSymbols();
         syncHeaderForLiveApi(null);
+        updateModalAccountStrip(null);
         if (typeof window.renderPositions === 'function') window.renderPositions();
         window.dispatchEvent(new CustomEvent('piptrader:broker-disconnected'));
-        safeLog('[MT5] Disconnected from MT5 session.', 'text-amber-400');
-        safeToast('MT5 Disconnected');
+        safeLog('[MT5 Bridge] Disconnected.', 'text-amber-400');
+        safeToast('MT5 Bridge Disconnected');
     }
 
     var pairDropdown = document.getElementById('ea-pair');
@@ -331,11 +362,11 @@
         });
     }
 
-    // Wire inbuilt engine triggers -> TickerAll MT5 session when connected
+    // Wire manual & auto-robot order execution -> FastAPI POST /order
     window.openScalpPosition = function (side) {
         if (!adapter.isConnected()) {
-            safeToast('Connect your MT5 account first');
-            openLoginModal();
+            safeToast('Connect your MT5 Bridge first');
+            openBridgeModal();
             return;
         }
         var pairEl = document.getElementById('ea-pair');
@@ -346,16 +377,18 @@
         var exactCode = symInfo ? symInfo.code : symbol;
         var info = adapter.getConnectionInfo();
 
-        safeLog('[MT5] Order Sent: ' + side + ' ' + lot + ' ' + exactCode + ' (SL 6p / TP 12p) -> ' + info.server + ' (' + info.mode + ')...', 'text-amber-400');
+        safeLog('[MT5 Bridge] POST /order: ' + side + ' ' + lot + ' ' + exactCode + ' (SL 6p / TP 12p) -> ' + info.server + '...', 'text-amber-400');
 
         adapter.placeOrder({
             symbol: exactCode,
             side: side,
             lotSize: lot,
             slPips: 6,
-            tpPips: 12
+            tpPips: 12,
+            magic: 234000,
+            comment: 'PipTraderAI'
         }).then(function (fill) {
-            safeLog('[MT5] ' + fill.statusMessage, 'text-buy');
+            safeLog('[MT5 Bridge] ' + fill.statusMessage, 'text-buy');
             safeToast(side + ' Filled #' + fill.ticketId);
             var listRef = getLivePositionsRef();
             if (listRef) {
@@ -375,7 +408,7 @@
             }
             syncBrokerAccountAndPositions();
         }).catch(function (err) {
-            safeLog('[MT5 ERROR] Order rejected (' + exactCode + '): ' + err.message, 'text-luminous');
+            safeLog('[MT5 Bridge ERROR] Order rejected (' + exactCode + '): ' + err.message, 'text-luminous');
             safeToast('Order Rejected: ' + err.message);
         });
     };
@@ -392,16 +425,16 @@
             return originalCloseById.apply(this, arguments);
         }
 
-        safeLog('[MT5] Closing #' + pos.ticket + ' (' + pos.pair + ')...', 'text-amber-400');
+        safeLog('[MT5 Bridge] POST /positions/close #' + pos.ticket + ' (' + pos.pair + ')...', 'text-amber-400');
         adapter.closePosition(pos.ticket, pos.pair)
             .then(function (res) {
                 pos.pnl = Number(res.realizedPnl || pos.pnl || 0);
-                safeLog('[MT5] ' + res.statusMessage, pos.pnl >= 0 ? 'text-buy' : 'text-luminous');
-                originalCloseById.call(window, id, reason || 'MT5 Close');
+                safeLog('[MT5 Bridge] ' + res.statusMessage, pos.pnl >= 0 ? 'text-buy' : 'text-luminous');
+                originalCloseById.call(window, id, reason || 'MT5 Bridge Close');
                 syncBrokerAccountAndPositions();
             })
             .catch(function (err) {
-                safeLog('[MT5 ERROR] Close failed #' + pos.ticket + ': ' + err.message, 'text-luminous');
+                safeLog('[MT5 Bridge ERROR] Close failed #' + pos.ticket + ': ' + err.message, 'text-luminous');
                 safeToast('Close Failed: ' + err.message);
             });
     };
@@ -417,69 +450,224 @@
         });
     };
 
+    // =========================================================================
+    // 2. SINGLE TRADING ROBOT LOOP ON REAL MT5 BRIDGE CANDLES + BREAK-EVEN
+    // =========================================================================
+    function evaluateAndRunLiveRobotCycle() {
+        if (!adapter.isConnected() || typeof eaRunning === 'undefined' || !eaRunning || bridgeEaBusy) return;
+        bridgeEaBusy = true;
+
+        var pairEl = document.getElementById('ea-pair');
+        var symbol = (pairEl && pairEl.value) || 'XAUUSD';
+        var symInfo = adapter.resolveSymbol(symbol);
+        var exactCode = symInfo ? symInfo.code : symbol;
+
+        adapter.getRates(exactCode, 'M1', 200)
+            .then(function (candles) {
+                var evalRes = adapter.evaluateRobotSignal(candles);
+                var latestBarTs = candles && candles.length >= 2 ? Number(candles[candles.length - 2].time || 0) : 0;
+                var listRef = getLivePositionsRef() || [];
+
+                if (evalRes.signal === 'BUY' || evalRes.signal === 'SELL') {
+                    if (latestBarTs && latestBarTs === lastTradedCandleTs) {
+                        return;
+                    }
+                    if (listRef.length >= 3) {
+                        safeLog('[Robot] ' + exactCode + ' Signal: ' + evalRes.signal + ' (skipped — max 3 open positions)', 'text-amber-400');
+                        return;
+                    }
+                    lastTradedCandleTs = latestBarTs || Date.now();
+                    safeLog('[Robot] ' + exactCode + ' LIVE SIGNAL -> ' + evalRes.signal + ' | ' + evalRes.reason, evalRes.signal === 'BUY' ? 'text-buy' : 'text-luminous');
+                    window.openScalpPosition(evalRes.signal);
+                } else {
+                    var waitKey = exactCode + ':' + latestBarTs;
+                    if (waitKey !== lastLoggedWaitKey) {
+                        lastLoggedWaitKey = waitKey;
+                        safeLog('[Robot] ' + exactCode + ' M1 Scan -> WAIT (' + evalRes.reason + ')', 'text-slate-400');
+                    }
+                }
+            })
+            .then(function () {
+                // Break-even protection using MODIFY endpoint on live profitable positions
+                var listRef = getLivePositionsRef() || [];
+                var quote = adapter.getLatestQuote(exactCode);
+                if (!quote) return;
+                var pipSize = (symInfo && symInfo.pipSize) || 0.01;
+                var decimals = (symInfo && symInfo.decimals) || 2;
+                var beTriggerDist = 6 * pipSize;
+
+                listRef.forEach(function (pos) {
+                    if (!pos.isLiveApi || pos.pair !== exactCode || !pos.entry || breakEvenModifiedTickets[pos.ticket]) return;
+                    var curPrice = pos.side === 'BUY' ? quote.bid : quote.ask;
+                    var move = pos.side === 'BUY' ? (curPrice - pos.entry) : (pos.entry - curPrice);
+                    if (move >= beTriggerDist) {
+                        breakEvenModifiedTickets[pos.ticket] = true;
+                        var newSl = Number(pos.entry.toFixed(decimals));
+                        adapter.modifyPosition({
+                            ticket: pos.ticket,
+                            symbol: pos.pair,
+                            sl: newSl,
+                            tp: Number(pos.tp || 0),
+                            magic: 234000,
+                            comment: 'PipTraderAI BE'
+                        }).then(function (modRes) {
+                            safeLog('[Robot BE] ' + modRes.statusMessage, 'text-buy');
+                        }).catch(function () {
+                            delete breakEvenModifiedTickets[pos.ticket];
+                        });
+                    }
+                });
+            })
+            .catch(function (err) {
+                safeLog('[Robot ERROR] Scan failed (' + exactCode + '): ' + err.message, 'text-luminous');
+            })
+            .finally(function () {
+                bridgeEaBusy = false;
+            });
+    }
+
     window.startScalpingEA = function () {
         if (!adapter.isConnected()) {
-            safeToast('Connect your MT5 account first');
-            openLoginModal();
+            safeToast('Connect your MT5 Bridge first');
+            openBridgeModal();
             return;
         }
         var info = adapter.getConnectionInfo();
         if (typeof mt5Connected !== 'undefined') mt5Connected = true;
         if (typeof connectedBroker !== 'undefined') connectedBroker = info.server;
         if (typeof connectedServer !== 'undefined') connectedServer = info.server;
-        return originalStartEA.apply(this, arguments);
+
+        if (typeof eaRunning !== 'undefined') eaRunning = true;
+        var dot = document.getElementById('ea-status-dot');
+        if (dot) dot.className = 'dot dot-luminous animate-pulse';
+        var statusText = document.getElementById('ea-status-text');
+        if (statusText) {
+            statusText.style.color = 'var(--red-400)';
+            statusText.textContent = 'AUTO-SCALPING LIVE ON MT5';
+        }
+        var btn = document.getElementById('ea-toggle-btn');
+        if (btn) {
+            btn.className = 'stop-cta';
+            btn.innerHTML = (typeof svgIcon === 'function' ? svgIcon('square', 13, 'currentColor') : '&#9632;') + '<span>Stop EA</span>';
+        }
+
+        var pairVal = (document.getElementById('ea-pair') && document.getElementById('ea-pair').value) || 'XAUUSD';
+        safeLog('[Robot] PipTraderAI Auto-Trade STARTED on ' + info.server + ' (' + pairVal + ' M1 live candles)', 'text-luminous');
+        safeToast('PipTraderAI Robot Auto-Trading Live');
+
+        lastLoggedWaitKey = '';
+        if (bridgeEaTimer) clearInterval(bridgeEaTimer);
+        evaluateAndRunLiveRobotCycle();
+        bridgeEaTimer = setInterval(evaluateAndRunLiveRobotCycle, 5000);
     };
 
-    // Wire the main dashboard's Connect MT5 button directly to the TickerAll backend
+    window.stopScalpingEA = function () {
+        if (bridgeEaTimer) {
+            clearInterval(bridgeEaTimer);
+            bridgeEaTimer = null;
+        }
+        bridgeEaBusy = false;
+        if (typeof originalStopEA === 'function') {
+            return originalStopEA.apply(this, arguments);
+        }
+    };
+
+    // Wire the main dashboard's Connect MT5 button to mt5BridgeProvider:
+    // Sends entered server, login (integer), and password to FastAPI mt5.login(...),
+    // or connects directly to the active MT5 terminal session if left blank.
     window.toggleMT5Connection = function () {
         if (adapter.isConnected()) {
-            clearSavedAccountSession();
+            clearSavedBridgeSession();
             onBrokerDisconnected();
             return;
         }
-        var server = (document.getElementById('mt5-server-input') && document.getElementById('mt5-server-input').value || '').trim();
-        var login = (document.getElementById('mt5-login-id') && document.getElementById('mt5-login-id').value || '').trim();
-        var password = (document.getElementById('mt5-password') && document.getElementById('mt5-password').value) || '';
-        var accType = (document.getElementById('mt5-acc-type') && document.getElementById('mt5-acc-type').value) || 'Demo';
-        var mode = accType === 'Real' || accType === 'Live' ? 'Live' : 'Demo';
+        var bridgeUrl = cfg.getMt5BridgeUrl();
+        var apiKey = cfg.getMt5BridgeApiKey();
+        var serverEl = document.getElementById('mt5-server-input');
+        var loginEl = document.getElementById('mt5-login-id');
+        var passEl = document.getElementById('mt5-password');
+        var accTypeEl = document.getElementById('mt5-acc-type');
 
-        if (!server || !login || !password) {
-            openLoginModal();
-            return;
+        var server = (serverEl && serverEl.value || '').trim();
+        var loginRaw = (loginEl && loginEl.value || '').trim();
+        var password = (passEl && passEl.value) || '';
+        var accType = (accTypeEl && accTypeEl.value) || 'Demo';
+        var mode = (accType === 'Real' || accType === 'Live') ? 'Live' : 'Demo';
+
+        var connectParams = {
+            apiType: 'mt5Bridge',
+            bridgeUrl: bridgeUrl,
+            apiKey: apiKey,
+            mode: mode
+        };
+
+        var hasAnyCred = Boolean(server || loginRaw || password);
+        if (hasAnyCred) {
+            var loginInt = parseInt(loginRaw, 10);
+            if (!loginRaw || !isFinite(loginInt) || String(loginInt) !== loginRaw) {
+                var loginErr = 'Enter a valid integer MT5 Login ID (or leave all credential fields blank to use the active MT5 terminal session).';
+                safeToast(loginErr);
+                safeLog('[MT5 Bridge] ' + loginErr, 'text-luminous');
+                return;
+            }
+            if (!server) {
+                var srvErr = 'Enter your MT5 Broker Server Name (e.g. JustMarkets-Demo or Deriv-Demo).';
+                safeToast(srvErr);
+                safeLog('[MT5 Bridge] ' + srvErr, 'text-luminous');
+                return;
+            }
+            if (!password) {
+                var pwErr = 'Enter your MT5 Password to authenticate account #' + loginInt + '.';
+                safeToast(pwErr);
+                safeLog('[MT5 Bridge] ' + pwErr, 'text-luminous');
+                return;
+            }
+            connectParams.server = server;
+            connectParams.login = loginInt;
+            connectParams.password = password;
+            safeLog('[MT5 Bridge] Connecting ' + server + ' #' + loginInt + ' (' + mode + ') via ' + bridgeUrl + '...', 'text-amber-400');
+        } else {
+            safeLog('[MT5 Bridge] Connecting to active MT5 terminal session via ' + bridgeUrl + '...', 'text-amber-400');
         }
 
-        safeLog('[MT5] Connecting ' + server + ' (' + mode + ') #' + login + '...', 'text-amber-400');
-        adapter.connect({
-            apiType: 'tickerall',
-            serverName: server,
-            accountNumber: login,
-            mt5Password: password,
-            mode: mode
-        }).then(function (info) {
-            saveLastMt5Meta(server, login, mode, info.accountId, info.sessionId);
+        adapter.connect(connectParams).then(function (info) {
+            saveLastBridgeMeta(info.bridgeUrl, info.server, info.login || info.accountId, info.mode, true);
             onBrokerConnected(info);
+            refreshModalView();
         }).catch(function (err) {
             var errMsg = (err && err.message) ? err.message : String(err || 'Connection failed');
-            safeLog('[MT5 ERROR] ' + errMsg, 'text-luminous');
+            safeLog('[MT5 Bridge ERROR] ' + errMsg, 'text-luminous');
             safeToast(errMsg);
-            openLoginModal();
+            openBridgeModal();
             showMsg(errMsg, 'err');
         });
     };
 
+    var prevClearFn = window.clearMT5Credentials;
+    window.clearMT5Credentials = function () {
+        if (adapter.isConnected()) {
+            onBrokerDisconnected();
+        }
+        clearSavedBridgeSession();
+        if (typeof prevClearFn === 'function') {
+            prevClearFn();
+        }
+        refreshModalView();
+    };
+
     // =========================================================================
-    // 2. SIMPLE 2-STEP MOBILE LOGIN MODAL (PASSWORD -> MT5 ONLY, ZERO API UI)
+    // 3. MT5 BRIDGE API / SETTINGS MODAL + "TEST BRIDGE & ROBOT ENGINE" DRY-RUN
     // =========================================================================
     var topActions = document.querySelector('.top-actions');
     if (topActions && !document.getElementById('pt-mt5-login-trigger')) {
         var triggerBtn = document.createElement('button');
         triggerBtn.id = 'pt-mt5-login-trigger';
         triggerBtn.className = 'theme-toggle-btn';
-        triggerBtn.setAttribute('aria-label', 'Open MT5 Account Login');
+        triggerBtn.setAttribute('aria-label', 'Open MT5 Bridge API Settings');
         triggerBtn.innerHTML =
             '<span id="pt-mt5-btn-dot" style="width:7px;height:7px;border-radius:999px;background:var(--red-500);display:inline-block;"></span>' +
             '<span>MT5</span>';
-        triggerBtn.addEventListener('click', openLoginModal);
+        triggerBtn.addEventListener('click', openBridgeModal);
         topActions.insertBefore(triggerBtn, topActions.firstChild);
     }
 
@@ -490,10 +678,10 @@
         settingsMt5Btn.type = 'button';
         settingsMt5Btn.className = 'luminous-cta';
         settingsMt5Btn.style.cssText = 'width:100%; padding:11px; margin-bottom:10px; font-size:12.5px;';
-        settingsMt5Btn.textContent = 'MT5 Account Connection';
+        settingsMt5Btn.textContent = 'MT5 Bridge & API Settings';
         settingsMt5Btn.addEventListener('click', function () {
             if (typeof window.toggleSupportModal === 'function') window.toggleSupportModal();
-            openLoginModal();
+            openBridgeModal();
         });
         var closeSupportBtn = supportDialog.querySelector('button.slate-btn');
         if (closeSupportBtn) {
@@ -512,62 +700,66 @@
         '<style>',
         '  *, *::before, *::after { box-sizing: border-box; }',
         '  .ov { position:fixed; inset:0; background:rgba(5,8,15,0.88); backdrop-filter:blur(10px); display:flex; align-items:center; justify-content:center; padding:14px; font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; color:#f8fafc; }',
-        '  .sheet { width:100%; max-width:410px; max-height:88vh; overflow-y:auto; background:#131826; border:1px solid rgba(255,59,92,0.42); border-radius:24px; padding:20px; box-shadow:0 24px 60px rgba(0,0,0,0.68), 0 0 28px rgba(255,23,68,0.18); }',
+        '  .sheet { width:100%; max-width:430px; max-height:90vh; overflow-y:auto; background:#131826; border:1px solid rgba(255,59,92,0.42); border-radius:24px; padding:20px; box-shadow:0 24px 60px rgba(0,0,0,0.68), 0 0 28px rgba(255,23,68,0.18); }',
         '  .row { display:flex; align-items:center; justify-content:space-between; gap:8px; }',
         '  .title { font-size:17px; font-weight:800; margin:0; color:#fff; }',
-        '  .sub { font-size:12px; color:#94a3b8; margin:6px 0 14px; line-height:1.5; }',
+        '  .sub { font-size:12px; color:#94a3b8; margin:6px 0 12px; line-height:1.5; }',
         '  .close-btn { width:34px; height:34px; border-radius:999px; border:1px solid #334155; background:#1e293b; color:#cbd5e1; font-weight:800; cursor:pointer; }',
         '  .field { background:#0d111b; border:1px solid #1e293b; border-radius:12px; padding:9px 12px; margin-bottom:10px; }',
         '  .lbl { display:block; font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:#94a3b8; margin-bottom:4px; }',
         '  .inp { width:100%; background:transparent; border:none; outline:none; color:#fff; font-size:13px; font-weight:600; font-family:inherit; }',
-        '  .seg { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px; }',
-        '  .seg-btn { padding:10px; border-radius:12px; border:1px solid #334155; background:#0d111b; color:#94a3b8; font-weight:700; font-size:12.5px; cursor:pointer; min-height:42px; }',
-        '  .seg-btn.active { border-color:rgba(255,59,92,0.65); background:rgba(255,23,68,0.18); color:#ff6b81; }',
+        '  .hint { font-size:10.5px; color:#64748b; margin-top:4px; line-height:1.4; }',
         '  .cta { width:100%; padding:13px; border-radius:13px; border:none; cursor:pointer; background:linear-gradient(90deg,#ff0a3c,#ff2e55,#ff5470); box-shadow:0 4px 20px rgba(255,23,68,0.48); color:#fff; font-size:13.5px; font-weight:800; min-height:48px; }',
         '  .cta:disabled { opacity:0.65; cursor:not-allowed; }',
-        '  .sec-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }',
-        '  .btn-slate { padding:10px; border-radius:11px; border:1px solid #334155; background:#1e293b; color:#e2e8f0; font-size:12px; font-weight:700; cursor:pointer; min-height:42px; }',
+        '  .test-cta { width:100%; padding:12px; border-radius:12px; border:1px solid rgba(34,211,238,0.45); background:rgba(34,211,238,0.12); color:#22d3ee; font-size:12.5px; font-weight:800; cursor:pointer; min-height:46px; margin-top:10px; }',
+        '  .test-cta:disabled { opacity:0.65; cursor:not-allowed; }',
+        '  .btn-slate { width:100%; padding:10px; border-radius:11px; border:1px solid #334155; background:#1e293b; color:#e2e8f0; font-size:12px; font-weight:700; cursor:pointer; min-height:42px; margin-top:8px; }',
         '  .msg { font-size:11.5px; padding:9px 11px; border-radius:11px; margin-bottom:10px; display:none; line-height:1.45; word-break:break-word; white-space:pre-wrap; }',
         '  .msg.err { display:block; background:rgba(255,23,68,0.15); border:1px solid rgba(255,59,92,0.45); color:#ff7a92; }',
         '  .msg.ok { display:block; background:rgba(34,211,238,0.14); border:1px solid rgba(34,211,238,0.38); color:#22d3ee; }',
         '  .badge { font-size:10px; font-weight:700; padding:3px 9px; border-radius:999px; background:rgba(34,211,238,0.14); border:1px solid rgba(34,211,238,0.35); color:#22d3ee; }',
-        '  .hidden { display:none !important; }',
+        '  .acct-box { display:none; background:#0d111b; border:1px solid rgba(34,211,238,0.28); border-radius:12px; padding:10px 12px; margin-bottom:10px; font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:#cbd5e1; line-height:1.6; }',
+        '  .acct-box.show { display:block; }',
+        '  .dry-box { display:none; background:#090d16; border:1px solid #1e293b; border-radius:12px; padding:10px 12px; margin-top:10px; font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:#e2e8f0; line-height:1.55; white-space:pre-wrap; word-break:break-word; }',
+        '  .dry-box.show { display:block; }',
+        '  .sig-buy { color:#22d3ee; font-weight:800; }',
+        '  .sig-sell { color:#ff5470; font-weight:800; }',
+        '  .sig-wait { color:#fbbf24; font-weight:800; }',
         '</style>',
         '<div class="ov" id="m-backdrop">',
         '  <div class="sheet">',
         '    <div class="row" style="margin-bottom:4px;">',
-        '      <h3 class="title" id="m-title">Connect MT5 Account</h3>',
+        '      <h3 class="title" id="m-title">PipTraderAI — MT5 Bridge</h3>',
         '      <button type="button" class="close-btn" id="m-close" aria-label="Close">✕</button>',
         '    </div>',
         '    <div id="m-msg" class="msg"></div>',
 
-        '    <!-- CLEAN MT5 ACCOUNT LOGIN -->',
         '    <div id="step-mt5">',
-        '      <div class="row" style="margin-bottom:6px;">',
-        '        <span class="badge">MT5 Live Bridge</span>',
+        '      <div class="row" style="margin-bottom:8px;">',
+        '        <span class="badge">Provider: mt5Bridge</span>',
         '        <span style="font-size:10.5px;color:#94a3b8;" id="m-conn-state">Not Connected</span>',
         '      </div>',
-        '      <div id="m-key-status" style="font-size:10.5px;color:#94a3b8;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin:0 0 10px;">Key loaded: EMPTY</div>',
-        '      <p class="sub" style="margin-top:0;">Connect your MetaTrader 5 account to enable live execution and broker-synced backtesting.</p>',
-        '      <div class="seg">',
-        '        <button type="button" id="m-mode-demo" class="seg-btn active">Demo</button>',
-        '        <button type="button" id="m-mode-live" class="seg-btn">Live</button>',
+        '      <div id="m-account-strip" class="acct-box"></div>',
+        '      <p class="sub" style="margin-top:0;">Connect to your self-hosted FastAPI MetaTrader 5 Bridge for live ticks, OHLCV rates, broker symbols, and order execution.</p>',
+        '      <div class="field">',
+        '        <label class="lbl" for="m-bridge-url">MT5 Bridge URL</label>',
+        '        <input id="m-bridge-url" class="inp" type="url" inputmode="url" placeholder="http://127.0.0.1:8000">',
+        '        <div class="hint">Local PC: http://127.0.0.1:8000 • Mobile: LAN IP (http://192.168.x.x:8000) or Cloudflare/ngrok tunnel URL</div>',
         '      </div>',
-        '      <div class="field"><label class="lbl" for="m-server">MT5 Broker Server</label><input id="m-server" class="inp" type="text" placeholder="e.g. JustMarkets-Demo"></div>',
-        '      <div class="field"><label class="lbl" for="m-account">MT5 Account Number</label><input id="m-account" class="inp" type="text" inputmode="numeric" placeholder="e.g. 10482910"></div>',
-        '      <div class="field"><label class="lbl" for="m-mt5-pass">MT5 Master Password</label><input id="m-mt5-pass" class="inp" type="password" placeholder="Enter MT5 master password"></div>',
-        '      <button type="button" id="m-connect-btn" class="cta">Connect MT5 Account</button>',
-        '      <div style="margin-top:10px;">',
-        '        <button type="button" id="m-disconnect-btn" class="btn-slate" style="width:100%;">Disconnect</button>',
+        '      <div class="field">',
+        '        <label class="lbl" for="m-bridge-key">X-API-Key Header (Optional)</label>',
+        '        <input id="m-bridge-key" class="inp" type="password" placeholder="Leave blank if bridge auth is disabled">',
         '      </div>',
+        '      <button type="button" id="m-connect-btn" class="cta">Connect MT5 Bridge</button>',
+        '      <button type="button" id="m-dry-run-btn" class="test-cta">Test Bridge &amp; Robot Engine</button>',
+        '      <div id="m-dry-run-output" class="dry-box"></div>',
+        '      <button type="button" id="m-disconnect-btn" class="btn-slate">Disconnect</button>',
         '    </div>',
         '  </div>',
         '</div>'
     ].join('\n');
 
     document.body.appendChild(modalHost);
-
-    var selectedMode = 'Demo';
 
     function showMsg(text, kind) {
         var el = shadow.getElementById('m-msg');
@@ -580,172 +772,233 @@
         el.textContent = text;
     }
 
-    function setMode(mode) {
-        selectedMode = mode === 'Live' ? 'Live' : 'Demo';
-        shadow.getElementById('m-mode-demo').classList.toggle('active', selectedMode === 'Demo');
-        shadow.getElementById('m-mode-live').classList.toggle('active', selectedMode === 'Live');
+    function updateModalAccountStrip(info) {
+        var box = shadow.getElementById('m-account-strip');
+        if (!box) return;
+        if (!info) {
+            box.className = 'acct-box';
+            box.textContent = '';
+            return;
+        }
+        var curr = info.currency || 'USD';
+        var lines = [];
+        if (info.server || info.login || info.accountId) {
+            lines.push('Account: #' + (info.login || info.accountId || 'MT5') + ' • ' + (info.server || 'MT5 Terminal'));
+        }
+        lines.push(
+            'Balance: ' + Number(info.balance || 0).toFixed(2) + ' ' + curr +
+            ' | Equity: ' + Number(info.equity || info.balance || 0).toFixed(2) + ' ' + curr +
+            ' | Margin: ' + Number(info.margin || 0).toFixed(2)
+        );
+        box.textContent = lines.join('\n');
+        box.className = 'acct-box show';
     }
 
-    function saveLastMt5Meta(server, account, mode, accountId, sessionId) {
+    function saveLastBridgeMeta(bridgeUrl, server, login, mode, connected) {
         try {
-            localStorage.setItem(LAST_MT5_META_KEY, JSON.stringify({
-                server: server,
-                account: account,
-                mode: mode,
-                accountId: accountId || '',
-                sessionId: sessionId || ''
+            localStorage.setItem(LAST_BRIDGE_META_KEY, JSON.stringify({
+                bridgeUrl: bridgeUrl,
+                server: server || '',
+                login: String(login || ''),
+                mode: mode || 'Demo',
+                connected: Boolean(connected)
             }));
         } catch (_) {}
     }
 
-    function clearSavedAccountSession() {
+    function clearSavedBridgeSession() {
         try {
-            var raw = localStorage.getItem(LAST_MT5_META_KEY);
+            var raw = localStorage.getItem(LAST_BRIDGE_META_KEY);
             if (!raw) return;
             var meta = JSON.parse(raw);
-            meta.accountId = '';
-            meta.sessionId = '';
-            localStorage.setItem(LAST_MT5_META_KEY, JSON.stringify(meta));
+            meta.connected = false;
+            localStorage.setItem(LAST_BRIDGE_META_KEY, JSON.stringify(meta));
         } catch (_) {}
     }
 
-    function readLastMt5Meta() {
+    function readLastBridgeMeta() {
         try {
-            var raw = localStorage.getItem(LAST_MT5_META_KEY);
+            var raw = localStorage.getItem(LAST_BRIDGE_META_KEY);
             return raw ? JSON.parse(raw) : null;
         } catch (_) {
             return null;
         }
     }
 
-    function hydrateLastMt5Meta() {
-        var meta = readLastMt5Meta();
-        if (!meta) return;
-        if (meta.server) shadow.getElementById('m-server').value = meta.server;
-        if (meta.account) shadow.getElementById('m-account').value = meta.account;
-        if (meta.mode) setMode(meta.mode);
-        var dashServer = document.getElementById('mt5-server-input');
-        var dashLogin = document.getElementById('mt5-login-id');
-        if (dashServer && meta.server && !dashServer.value) dashServer.value = meta.server;
-        if (dashLogin && meta.account && !dashLogin.value) dashLogin.value = meta.account;
+    function hydrateBridgeInputs() {
+        var urlInput = shadow.getElementById('m-bridge-url');
+        var keyInput = shadow.getElementById('m-bridge-key');
+        if (urlInput) urlInput.value = cfg.getMt5BridgeUrl();
+        if (keyInput) keyInput.value = cfg.getMt5BridgeApiKey();
     }
 
     function refreshModalView() {
         var info = adapter.getConnectionInfo();
-        shadow.getElementById('m-conn-state').textContent = info
-            ? 'Connected: ' + info.server + ' (' + info.mode + ')'
-            : 'Not Connected';
-
-        var loadedKey = (cfg && typeof cfg.getTickerAllApiKey === 'function')
-            ? String(cfg.getTickerAllApiKey() || '').trim()
-            : '';
-        var keyStatusEl = shadow.getElementById('m-key-status');
-        if (keyStatusEl) {
-            keyStatusEl.textContent = loadedKey
-                ? 'Key loaded: ' + loadedKey.slice(0, 10) + '...'
-                : 'Key loaded: EMPTY';
-            keyStatusEl.style.color = loadedKey ? '#22d3ee' : '#ff7a92';
+        var stateEl = shadow.getElementById('m-conn-state');
+        if (stateEl) {
+            stateEl.textContent = info
+                ? 'Connected: ' + info.server + ' #' + (info.login || info.accountId)
+                : 'Not Connected';
+            stateEl.style.color = info ? '#22d3ee' : '#94a3b8';
         }
+        updateModalAccountStrip(info);
     }
 
-    function openLoginModal() {
+    function openBridgeModal() {
         showMsg('', '');
-        hydrateLastMt5Meta();
+        hydrateBridgeInputs();
         refreshModalView();
         modalHost.style.display = 'block';
     }
 
-    function closeLoginModal() {
+    function closeBridgeModal() {
         modalHost.style.display = 'none';
     }
 
-    window.openApiBridgeSettings = openLoginModal;
-    window.openMt5LoginModal = openLoginModal;
+    window.openApiBridgeSettings = openBridgeModal;
+    window.openMt5LoginModal = openBridgeModal;
 
     var prevBackHandler = window.handleAndroidBack;
     window.handleAndroidBack = function () {
         if (modalHost.style.display === 'block') {
-            closeLoginModal();
+            closeBridgeModal();
             return 'handled';
         }
         return typeof prevBackHandler === 'function' ? prevBackHandler() : 'exit';
     };
 
-    shadow.getElementById('m-close').addEventListener('click', closeLoginModal);
+    shadow.getElementById('m-close').addEventListener('click', closeBridgeModal);
     shadow.getElementById('m-backdrop').addEventListener('click', function (e) {
-        if (e.target === shadow.getElementById('m-backdrop')) closeLoginModal();
+        if (e.target === shadow.getElementById('m-backdrop')) closeBridgeModal();
     });
-    shadow.getElementById('m-mode-demo').addEventListener('click', function () { setMode('Demo'); });
-    shadow.getElementById('m-mode-live').addEventListener('click', function () { setMode('Live'); });
 
+    // Save & Connect to FastAPI MT5 Bridge
     shadow.getElementById('m-connect-btn').addEventListener('click', function () {
         var btn = shadow.getElementById('m-connect-btn');
-        var server = shadow.getElementById('m-server').value.trim();
-        var account = shadow.getElementById('m-account').value.trim();
-        var mt5Password = shadow.getElementById('m-mt5-pass').value;
-
-        if (!server || !account || !mt5Password) {
-            showMsg('Enter MT5 Broker Server, Account Number, and MT5 Master Password.', 'err');
-            return;
-        }
+        var bridgeUrl = cfg.setMt5BridgeUrl(shadow.getElementById('m-bridge-url').value);
+        var apiKey = cfg.setMt5BridgeApiKey(shadow.getElementById('m-bridge-key').value);
 
         btn.disabled = true;
-        btn.textContent = 'Connecting MT5 Session...';
+        btn.textContent = 'Connecting MT5 Bridge...';
         showMsg('', '');
 
         adapter.connect({
-            apiType: 'tickerall',
-            serverName: server,
-            accountNumber: account,
-            mt5Password: mt5Password,
-            mode: selectedMode
+            apiType: 'mt5Bridge',
+            bridgeUrl: bridgeUrl,
+            apiKey: apiKey
         }).then(function (info) {
-            shadow.getElementById('m-mt5-pass').value = '';
-            saveLastMt5Meta(server, account, selectedMode, info.accountId, info.sessionId);
-            // Mirror non-sensitive server/login into dashboard inputs for visual sync
-            var dashServer = document.getElementById('mt5-server-input');
-            var dashLogin = document.getElementById('mt5-login-id');
-            if (dashServer) dashServer.value = server;
-            if (dashLogin) dashLogin.value = account;
-
+            saveLastBridgeMeta(info.bridgeUrl, info.server, info.login || info.accountId, info.mode, true);
             onBrokerConnected(info);
             refreshModalView();
-            showMsg('Connected ' + info.server + ' (' + info.mode + ')! Symbols & backtest unlocked.', 'ok');
-            setTimeout(closeLoginModal, 700);
+            showMsg(
+                'Connected to ' + info.server + ' #' + (info.login || info.accountId) +
+                ' (' + info.mode + '). Symbols, live ticks, and backtest synced.',
+                'ok'
+            );
         }).catch(function (err) {
-            var errMsg = (err && err.message) ? err.message : String(err || 'Connection failed');
+            var errMsg = (err && err.message) ? err.message : String(err || 'Bridge connection failed');
             showMsg(errMsg, 'err');
-            safeLog('[MT5 ERROR] ' + errMsg, 'text-luminous');
+            safeLog('[MT5 Bridge ERROR] ' + errMsg, 'text-luminous');
         }).finally(function () {
             btn.disabled = false;
-            btn.textContent = 'Connect MT5 Account';
+            btn.textContent = 'Connect MT5 Bridge';
+        });
+    });
+
+    // Dry-run check: GET /health -> GET /tick/{symbol} -> GET /rates/{symbol}?timeframe=M1&count=200 -> Signal Evaluation
+    // NEVER places a live order unless Auto-Trade is explicitly toggled ON.
+    shadow.getElementById('m-dry-run-btn').addEventListener('click', function () {
+        var btn = shadow.getElementById('m-dry-run-btn');
+        var outBox = shadow.getElementById('m-dry-run-output');
+        var bridgeUrl = cfg.setMt5BridgeUrl(shadow.getElementById('m-bridge-url').value);
+        var apiKey = cfg.setMt5BridgeApiKey(shadow.getElementById('m-bridge-key').value);
+        var pairEl = document.getElementById('ea-pair');
+        var activeSymbol = (pairEl && pairEl.value) || 'XAUUSD';
+        var autoTradeOn = typeof eaRunning !== 'undefined' && Boolean(eaRunning);
+
+        btn.disabled = true;
+        btn.textContent = 'Running Dry-Run Check...';
+        showMsg('', '');
+        outBox.className = 'dry-box show';
+        outBox.textContent = '1/3 Checking GET ' + bridgeUrl + '/health ...\n2/3 Fetching live tick for ' + activeSymbol + ' ...\n3/3 Evaluating robot signal on M1 candles ...';
+
+        adapter.runBridgeDryRun({
+            bridgeUrl: bridgeUrl,
+            apiKey: apiKey,
+            symbol: activeSymbol,
+            timeframe: 'M1',
+            count: 200
+        }).then(function (res) {
+            var sym = res.symbol;
+            var tick = res.tick || {};
+            var ev = res.evaluation || { signal: 'WAIT', reason: 'No evaluation' };
+            var symInfo = adapter.resolveSymbol(sym);
+            var dec = (symInfo && symInfo.decimals) || (tick.bid > 100 ? 2 : 5);
+            var sigClass = ev.signal === 'BUY' ? 'sig-buy' : (ev.signal === 'SELL' ? 'sig-sell' : 'sig-wait');
+
+            var summaryLines = [
+                'HEALTH : OK (' + res.health.latencyMs + 'ms) @ ' + res.health.bridgeUrl,
+                'TICK   : ' + sym + ' | Bid ' + Number(tick.bid || 0).toFixed(dec) + ' | Ask ' + Number(tick.ask || 0).toFixed(dec) + ' | Spd ' + Number(tick.spread || 0).toFixed(dec),
+                'RATES  : ' + res.candlesCount + ' ' + res.timeframe + ' bars | EMA8 ' + (ev.ema8 != null ? ev.ema8.toFixed(dec) : '-') + ' | EMA21 ' + (ev.ema21 != null ? ev.ema21.toFixed(dec) : '-') + ' | RSI14 ' + (ev.rsi14 != null ? ev.rsi14.toFixed(1) : '-'),
+                'ROBOT  : ' + ev.signal + ' — ' + ev.reason,
+                'MODE   : DRY-RUN (No order placed • Auto-Trade is ' + (autoTradeOn ? 'ON' : 'OFF') + ')'
+            ];
+
+            outBox.innerHTML = '';
+            summaryLines.forEach(function (line, idx) {
+                var div = document.createElement('div');
+                if (idx === 3) {
+                    div.innerHTML = 'ROBOT  : <span class="' + sigClass + '">' + ev.signal + '</span> — ' + ev.reason;
+                } else {
+                    div.textContent = line;
+                }
+                outBox.appendChild(div);
+            });
+
+            showMsg('Dry-run passed! Robot evaluated: ' + ev.signal + ' (no live trade placed).', 'ok');
+            safeLog(
+                '[DRY-RUN] /health OK (' + res.health.latencyMs + 'ms) | ' + sym +
+                ' Bid ' + Number(tick.bid || 0).toFixed(dec) + ' Ask ' + Number(tick.ask || 0).toFixed(dec) +
+                ' | Signal: ' + ev.signal + ' (' + ev.reason + ') | No live trade placed.',
+                ev.signal === 'BUY' ? 'text-buy' : (ev.signal === 'SELL' ? 'text-luminous' : 'text-amber-400')
+            );
+        }).catch(function (err) {
+            var errMsg = (err && err.message) ? err.message : String(err || 'Dry-run failed');
+            outBox.textContent = 'DRY-RUN FAILED:\n' + errMsg;
+            showMsg(errMsg, 'err');
+            safeLog('[DRY-RUN ERROR] ' + errMsg, 'text-luminous');
+        }).finally(function () {
+            btn.disabled = false;
+            btn.textContent = 'Test Bridge & Robot Engine';
         });
     });
 
     shadow.getElementById('m-disconnect-btn').addEventListener('click', function () {
-        clearSavedAccountSession();
+        clearSavedBridgeSession();
         onBrokerDisconnected();
         refreshModalView();
-        showMsg('Disconnected from MT5 account.', 'ok');
+        showMsg('Disconnected from MT5 Bridge.', 'ok');
     });
 
     // =========================================================================
-    // 3. AUTO-RECONNECT SAVED MT5 SESSION ON APP OPEN (ZERO PASSWORD GATE)
+    // 4. AUTO-RECONNECT SAVED MT5 BRIDGE ON APP OPEN
     // =========================================================================
-    (function autoReconnectSavedMt5Session() {
-        hydrateLastMt5Meta();
-        var saved = readLastMt5Meta();
-        if (!saved || !saved.accountId || !saved.server) return;
+    (function autoReconnectSavedBridge() {
+        hydrateBridgeInputs();
+        var saved = readLastBridgeMeta();
+        if (!saved || !saved.connected) return;
 
-        safeLog('[MT5] Restoring saved session for ' + saved.server + ' #' + (saved.account || saved.accountId) + '...', 'text-amber-400');
-        adapter.restoreSession(saved)
-            .then(function (info) {
-                onBrokerConnected(info);
-                refreshModalView();
-            })
-            .catch(function (err) {
-                var errMsg = (err && err.message) ? err.message : String(err || 'Session expired');
-                safeLog('[MT5] Saved session could not auto-reconnect (' + errMsg + '). Click MT5 to reconnect.', 'text-amber-400');
-            });
+        var targetUrl = cfg.getMt5BridgeUrl();
+        safeLog('[MT5 Bridge] Auto-reconnecting to ' + targetUrl + '...', 'text-amber-400');
+        adapter.restoreSession({
+            bridgeUrl: targetUrl,
+            apiKey: cfg.getMt5BridgeApiKey()
+        }).then(function (info) {
+            onBrokerConnected(info);
+            refreshModalView();
+        }).catch(function (err) {
+            var errMsg = (err && err.message) ? err.message : String(err || 'Bridge offline');
+            safeLog('[MT5 Bridge] Auto-reconnect skipped (' + errMsg + '). Click MT5 to configure or connect.', 'text-amber-400');
+        });
     })();
 })();

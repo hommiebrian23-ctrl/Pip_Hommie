@@ -1,11 +1,11 @@
 /**
- * Pip Hommie — OTA Auto-Updating PWA Service Worker (GitHub Pages Root)
+ * PipTraderAI — OTA Auto-Updating PWA Service Worker (GitHub Pages Root)
  * - Network-first for HTML navigation & scripts (falls back to cache only if offline)
  * - Deletes all old caches during `activate`
  * - Supports instant `SKIP_WAITING` activation triggered by UpdateBanner
  * - Never caches cross-origin or `/v1/` broker API requests
  */
-const CACHE_NAME = 'pip-hommie-pwa-v2';
+const CACHE_NAME = 'piptrader-ai-pwa-v3';
 const STATIC_ASSETS = [
   './',
   './index.html',

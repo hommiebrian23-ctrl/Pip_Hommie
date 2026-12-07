@@ -1160,25 +1160,26 @@
                         <div class="field-box">
                             <label class="field-label" for="mt5-broker-select">Select MT5 Broker</label>
                             <select id="mt5-broker-select" onchange="handleBrokerChange()" class="field-select">
+                                <option value="" data-server="" selected>Select Broker</option>
+                                <option value="Custom" data-server="">Custom / Other</option>
                                 <option value="Exness" data-server="Exness-MT5Real14">Exness (All Servers)</option>
                                 <option value="ICMarkets" data-server="ICMarketsSC-MT5-4">IC Markets Global</option>
                                 <option value="Pepperstone" data-server="Pepperstone-MT5-Live01">Pepperstone</option>
-                                <option value="Deriv" data-server="Deriv-Server">Deriv (Synthetics &amp; FX)</option>
+                                <option value="Deriv" data-server="Deriv-Demo">Deriv (Synthetics &amp; FX)</option>
                                 <option value="XM" data-server="XMGlobal-MT5 7">XM Global</option>
                                 <option value="FBS" data-server="FBS-Real-4">FBS Markets</option>
                                 <option value="OctaFX" data-server="OctaFX-Real">Octa (OctaFX)</option>
                                 <option value="HFM" data-server="HFMarketsSV-Live3">HFM (HotForex)</option>
                                 <option value="FTMO" data-server="FTMO-Server3">FTMO Prop Firm</option>
                                 <option value="FundedNext" data-server="FundedNext-Server">FundedNext</option>
-                                <option value="Custom" data-server="">+ Any Custom MT5 Broker</option>
                             </select>
                         </div>
 
                         <div class="field-box">
                             <label class="field-label" for="mt5-acc-type">Account</label>
                             <select id="mt5-acc-type" class="field-select" style="color:var(--red-400); font-weight:700;">
+                                <option value="Demo" selected>Demo</option>
                                 <option value="Real">Real / Live</option>
-                                <option value="Demo">Demo</option>
                             </select>
                         </div>
                     </div>
@@ -1186,7 +1187,7 @@
                     <div class="field-box row-between">
                         <div style="flex:1; min-width:0;">
                             <label class="field-label" for="mt5-server-input">MT5 Broker Server Name</label>
-                            <input type="text" id="mt5-server-input" value="Exness-MT5Real14" placeholder="e.g. BrokerName-MT5Live" class="field-input field-mono" style="color:var(--text-200);">
+                            <input type="text" id="mt5-server-input" value="" placeholder="e.g. JustMarkets-Demo or Deriv-Demo" autocomplete="off" class="field-input field-mono" style="color:var(--text-200);">
                         </div>
                         <span data-icon="globe" data-size="16" style="color:var(--text-500);"></span>
                     </div>
@@ -1194,24 +1195,29 @@
                     <div class="grid-2">
                         <div class="field-box">
                             <label class="field-label" for="mt5-login-id">MT5 Login ID</label>
-                            <input type="text" id="mt5-login-id" value="84920174" placeholder="Account Number" class="field-input field-mono">
+                            <input type="text" id="mt5-login-id" value="" inputmode="numeric" placeholder="Enter MT5 Account Number" autocomplete="off" class="field-input field-mono">
                         </div>
                         <div class="field-box">
                             <label class="field-label" for="mt5-password">MT5 Password</label>
-                            <input type="password" id="mt5-password" value="••••••••••••" placeholder="Trader Password" class="field-input field-mono">
+                            <input type="password" id="mt5-password" value="" placeholder="Enter MT5 Password" autocomplete="new-password" class="field-input field-mono">
                         </div>
                     </div>
                 </div>
 
-                <div class="row-between" style="gap:10px;">
+                <div class="row-between" style="gap:8px; flex-wrap:wrap;">
                     <label class="checkbox-pill">
                         <input type="checkbox" id="auto-run-on-connect" checked>
                         <span>Auto-Run Scalper on Connect</span>
                     </label>
-                    <button onclick="toggleMT5Connection()" id="mt5-connect-btn" class="luminous-cta" style="flex-shrink:0;">
-                        <span data-icon="plug-zap" data-size="15"></span>
-                        <span>Connect MT5</span>
-                    </button>
+                    <div class="row-center" style="gap:8px; flex-shrink:0; margin-left:auto;">
+                        <button type="button" onclick="clearMT5Credentials()" id="mt5-clear-btn" class="slate-btn" style="min-height:48px; padding:10px 14px; font-size:12px;" aria-label="Clear saved MT5 credentials">
+                            <span>Clear</span>
+                        </button>
+                        <button onclick="toggleMT5Connection()" id="mt5-connect-btn" class="luminous-cta" style="flex-shrink:0;">
+                            <span data-icon="plug-zap" data-size="15"></span>
+                            <span>Connect MT5</span>
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -1677,8 +1683,32 @@
             const selectedOption = select.options[select.selectedIndex];
             const defaultServer = selectedOption.getAttribute('data-server');
             const serverInput = document.getElementById('mt5-server-input');
-            serverInput.value = defaultServer || '';
-            if (select.value === 'Custom') serverInput.focus();
+            if (select.value === 'Custom') {
+                serverInput.focus();
+            } else if (select.value === '') {
+                serverInput.value = '';
+            } else if (defaultServer) {
+                serverInput.value = defaultServer;
+            }
+        }
+
+        function clearMT5Credentials() {
+            const brokerEl = document.getElementById('mt5-broker-select');
+            const accEl = document.getElementById('mt5-acc-type');
+            const serverEl = document.getElementById('mt5-server-input');
+            const loginEl = document.getElementById('mt5-login-id');
+            const passEl = document.getElementById('mt5-password');
+            if (brokerEl) brokerEl.value = '';
+            if (accEl) accEl.value = 'Demo';
+            if (serverEl) serverEl.value = '';
+            if (loginEl) loginEl.value = '';
+            if (passEl) passEl.value = '';
+            try {
+                localStorage.removeItem('piptrader_last_mt5_bridge_meta');
+                localStorage.removeItem('piptrader_last_mt5_meta');
+            } catch (_) {}
+            logJournal('Cleared MT5 login fields and saved credentials.', 'text-slate-400');
+            showToast('MT5 credentials cleared');
         }
 
         function logJournal(message, colorClass = 'text-slate-300') {
