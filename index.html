@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#ff1744" />
+  <meta name="theme-color" content="#DC2626" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
   <link rel="icon" type="image/png" sizes="16x16" href="./icons/favicon-16.png" />
@@ -17,6 +17,13 @@
           (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
           (window.matchMedia && window.matchMedia('(display-mode: window-controls-overlay)').matches) ||
           window.navigator.standalone === true;
+        var isNativeWrapper = Boolean(
+          window.__PIPTRADER_NATIVE_APK__ === true ||
+          (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) ||
+          (window.AndroidAiBridge && typeof window.AndroidAiBridge.isNativeApk === 'function' && window.AndroidAiBridge.isNativeApk() === true) ||
+          (document.referrer && document.referrer.indexOf('android-app://') !== -1) ||
+          /;\s*wv\)/i.test((navigator && navigator.userAgent) || '')
+        );
         var isAppParam = params.get('app') === 'true';
         var isMarkedInstalled = false;
         try {
@@ -24,223 +31,372 @@
             localStorage.getItem('piptrader_installed') === 'true' ||
             localStorage.getItem('pip_hommie_installed') === 'true';
         } catch (_) {}
-        if (params.get('landing') !== 'true' && (isStandalone || isAppParam || isMarkedInstalled)) {
+        if (params.get('landing') !== 'true' && (isStandalone || isNativeWrapper || isAppParam || isMarkedInstalled)) {
           window.location.replace('./app/src/main/assets/index.html?app=true');
         }
       } catch (_) {}
     })();
   </script>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: Inter, system-ui, -apple-system, sans-serif; }
     body {
-      background: radial-gradient(circle at 50% 0%, rgba(255, 23, 68, 0.22) 0%, #0a0508 42%, #070a12 100%);
-      color: #e2e8f0;
+      background:
+        radial-gradient(circle at 50% 14%, rgba(220, 38, 38, 0.25) 0%, rgba(220, 38, 38, 0.08) 32%, transparent 60%),
+        radial-gradient(ellipse at 50% 100%, rgba(220, 38, 38, 0.25) 0%, rgba(153, 27, 27, 0.08) 34%, transparent 62%),
+        #050505;
+      color: #f4f4f5;
       line-height: 1.6;
-      padding: 24px 16px 40px;
+      padding: 24px 16px 52px;
       display: flex;
       justify-content: center;
       min-height: 100vh;
     }
-    .container { max-width: 700px; width: 100%; }
-    .top-brand {
+    .container { max-width: 920px; width: 100%; }
+    .hero-panel {
+      text-align: center;
+      padding: 36px 20px 38px;
+      border-radius: 26px;
+      background: radial-gradient(circle at 50% 24%, rgba(220, 38, 38, 0.18) 0%, rgba(13, 13, 13, 0.96) 64%);
+      border: 1px solid rgba(127, 29, 29, 0.65);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85), 0 0 42px rgba(220, 38, 38, 0.16);
+      margin-bottom: 26px;
+    }
+    .brand-center {
       display: flex;
+      flex-direction: column;
       align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 12px 16px;
-      border-radius: 18px;
-      background: rgba(19, 24, 38, 0.92);
-      border: 1px solid rgba(255, 23, 68, 0.38);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 0 24px rgba(255, 23, 68, 0.14);
-      margin-bottom: 22px;
+      justify-content: center;
+      margin-bottom: 18px;
     }
-    .brand-lockup { display: flex; align-items: center; gap: 11px; min-width: 0; }
-    .brand-bull {
-      width: 62px;
-      height: 40px;
-      border-radius: 11px;
+    .bull-frame {
+      width: 184px;
+      height: 112px;
+      border-radius: 20px;
       overflow: hidden;
-      border: 1px solid rgba(255, 23, 68, 0.6);
-      box-shadow: 0 0 16px rgba(255, 23, 68, 0.42);
-      background: #050102;
-      flex-shrink: 0;
+      background: #050505;
+      border: 1.5px solid rgba(239, 68, 68, 0.65);
+      box-shadow: 0 0 32px rgba(220, 38, 38, 0.42);
+      margin-bottom: 14px;
     }
-    .brand-bull img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .bull-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .wordmark {
       display: inline-flex;
       align-items: baseline;
+      justify-content: center;
       font-style: italic;
       font-weight: 900;
       letter-spacing: -0.03em;
-      line-height: 1;
+      line-height: 0.95;
     }
-    .wm-pip { font-size: 22px; color: #ff1744; text-shadow: 0 0 14px rgba(255, 23, 68, 0.55); }
-    .wm-trader { font-size: 22px; color: #ffffff; }
-    .wm-ai-box { display: inline-flex; flex-direction: column; align-items: flex-end; margin-left: 2px; line-height: 0.9; }
-    .wm-ai { font-size: 27px; color: #ff1744; text-shadow: 0 0 16px rgba(255, 23, 68, 0.7); }
-    .wm-trails { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; width: 30px; margin-top: 2px; }
-    .wm-trails span { display: block; height: 2px; border-radius: 999px; background: linear-gradient(90deg, rgba(255,23,68,0), #ff1744 65%, #ff5470); }
-    .wm-trails span:nth-child(1) { width: 30px; }
-    .wm-trails span:nth-child(2) { width: 22px; }
-    .wm-trails span:nth-child(3) { width: 14px; }
+    .wm-pip { font-size: clamp(32px, 6vw, 46px); color: #EF4444; text-shadow: 0 0 20px rgba(239, 68, 68, 0.55); }
+    .wm-trader { font-size: clamp(32px, 6vw, 46px); color: #FFFFFF; }
+    .wm-ai-box {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-end;
+      margin-left: 3px;
+      line-height: 0.88;
+    }
+    .wm-ai { font-size: clamp(39px, 7.2vw, 56px); color: #EF4444; text-shadow: 0 0 24px rgba(239, 68, 68, 0.72); }
+    .wm-trails {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 2.5px;
+      width: 56px;
+      margin-top: 2px;
+    }
+    .wm-trails span {
+      display: block;
+      height: 2.6px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(239, 68, 68, 0) 0%, #DC2626 55%, #EF4444 100%);
+    }
+    .wm-trails span:nth-child(1) { width: 56px; }
+    .wm-trails span:nth-child(2) { width: 42px; }
+    .wm-trails span:nth-child(3) { width: 28px; }
     .tagline {
-      font-size: 9.5px;
+      font-size: 11px;
       font-weight: 800;
       font-style: italic;
-      letter-spacing: 0.14em;
+      letter-spacing: 0.22em;
       text-transform: uppercase;
-      color: #cbd5e1;
-      margin-top: 4px;
+      color: #D4D4D8;
+      margin-top: 10px;
     }
-    .tagline b { color: #ff1744; }
-    .badge {
+    .tagline b { color: #EF4444; margin: 0 5px; }
+    .status-row {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .pill {
       display: inline-flex;
       align-items: center;
       gap: 7px;
-      background: rgba(255, 23, 68, 0.14);
-      color: #ff6b81;
-      border: 1px solid rgba(255, 59, 92, 0.42);
-      padding: 5px 12px;
+      padding: 5px 13px;
       border-radius: 999px;
-      font-size: 0.8rem;
+      font-size: 11px;
       font-weight: 700;
-      margin-bottom: 14px;
+      background: rgba(220, 38, 38, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #FCA5A5;
     }
-    .badge-dot { width: 7px; height: 7px; border-radius: 999px; background: #22c55e; box-shadow: 0 0 8px rgba(34, 197, 94, 0.9); }
-    .hero-banner {
-      background: rgba(19, 24, 38, 0.94);
-      border: 1px solid rgba(255, 23, 68, 0.34);
-      border-radius: 22px;
-      padding: 24px 20px;
-      text-align: center;
-      margin-bottom: 22px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), 0 0 32px rgba(255, 23, 68, 0.15);
+    .pill-green {
+      background: rgba(34, 197, 94, 0.12);
+      border-color: rgba(34, 197, 94, 0.42);
+      color: #4ADE80;
     }
-    .hero-img-wrap {
-      width: 100%;
-      max-width: 280px;
-      margin: 0 auto 16px;
-      border-radius: 20px;
-      overflow: hidden;
-      border: 1.5px solid rgba(255, 23, 68, 0.52);
-      box-shadow: 0 0 30px rgba(255, 23, 68, 0.34);
-      background: #050102;
-    }
-    .hero-img-wrap img { width: 100%; height: auto; display: block; }
-    .subtitle { color: #94a3b8; font-size: 1rem; margin: 10px auto 22px; max-width: 560px; }
+    .dot-green { width: 7px; height: 7px; border-radius: 999px; background: #22C55E; box-shadow: 0 0 10px rgba(34, 197, 94, 0.9); }
+    .dot-red { width: 7px; height: 7px; border-radius: 999px; background: #EF4444; box-shadow: 0 0 10px rgba(239, 68, 68, 0.9); }
+    .subtitle { color: #A1A1AA; font-size: 0.96rem; margin: 0 auto 24px; max-width: 580px; }
     .cta-actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-items: center; }
-    .btn {
-      display: inline-block;
-      background: linear-gradient(90deg, #ff0a3c, #ff2e55, #ff5470);
-      box-shadow: 0 6px 24px rgba(255, 23, 68, 0.5);
-      color: #ffffff;
+    .btn-apk {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      background: linear-gradient(180deg, #DC2626 0%, #991B1B 100%);
+      border: 1px solid #EF4444;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 25px rgba(239, 68, 68, 0.5);
+      color: #FFFFFF;
+      font-weight: 800;
+      text-decoration: none;
+      padding: 14px 26px;
+      border-radius: 14px;
+      font-size: 0.95rem;
+      min-height: 50px;
+      transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.2s ease;
+      cursor: pointer;
+    }
+    .btn-apk:hover {
+      filter: brightness(1.08);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 0 34px rgba(239, 68, 68, 0.72);
+      transform: translateY(-1px);
+    }
+    .btn-web {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: #111111;
+      color: #FFFFFF;
+      border: 1px solid rgba(220, 38, 38, 0.7);
       font-weight: 800;
       text-decoration: none;
       padding: 14px 24px;
-      border-radius: 13px;
-      font-size: 1rem;
-      transition: opacity 0.2s;
-      border: none;
+      border-radius: 14px;
+      font-size: 0.95rem;
+      min-height: 50px;
       cursor: pointer;
+      transition: color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
     }
-    .btn:hover { opacity: 0.92; }
+    .btn-web:hover {
+      color: #EF4444;
+      border-color: #EF4444;
+      background: #160909;
+      box-shadow: 0 0 18px rgba(220, 38, 38, 0.28);
+    }
     .btn-pc {
-      display: inline-block;
-      background: #131826;
-      color: #ff6b81;
-      border: 1px solid rgba(255, 59, 92, 0.5);
-      font-weight: 800;
-      padding: 14px 22px;
-      border-radius: 13px;
-      font-size: 1rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: #0D0D0D;
+      color: #E4E4E7;
+      border: 1px solid rgba(127, 29, 29, 0.7);
+      font-weight: 700;
+      padding: 14px 20px;
+      border-radius: 14px;
+      font-size: 0.9rem;
+      min-height: 50px;
       cursor: pointer;
-      transition: border-color 0.2s, background 0.2s;
+      transition: color 0.18s ease, border-color 0.18s ease;
     }
-    .btn-pc:hover { border-color: #ff1744; background: #1e293b; }
+    .btn-pc:hover { color: #EF4444; border-color: #EF4444; }
     .pc-tip {
       display: none;
-      margin-top: 12px;
-      font-size: 0.86rem;
-      color: #4ade80;
+      margin: 14px auto 0;
+      max-width: 520px;
+      font-size: 0.85rem;
+      color: #4ADE80;
       background: rgba(34, 197, 94, 0.12);
       border: 1px solid rgba(34, 197, 94, 0.35);
       border-radius: 10px;
       padding: 8px 12px;
     }
-    .note { font-size: 0.84rem; color: #94a3b8; margin-top: 14px; }
-    .card {
-      background: rgba(19, 24, 38, 0.94);
-      border: 1px solid #1e293b;
-      border-radius: 18px;
-      padding: 22px;
-      margin-bottom: 16px;
+    .note { font-size: 0.82rem; color: #71717A; margin-top: 14px; }
+    .section-title {
+      font-size: 1rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #FFFFFF;
+      margin: 26px 0 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
-    .card h2 { font-size: 1.15rem; color: #ff3b5c; margin-bottom: 10px; }
-    ol { padding-left: 20px; }
-    li { margin-bottom: 10px; color: #cbd5e1; }
-    strong { color: #ffffff; }
+    .section-bar { width: 4px; height: 18px; border-radius: 999px; background: linear-gradient(180deg, #EF4444, #991B1B); }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .card {
+      background: #0D0D0D;
+      border: 1px solid rgba(127, 29, 29, 0.5);
+      border-radius: 20px;
+      padding: 20px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .card:hover { border-color: rgba(239, 68, 68, 0.65); box-shadow: 0 12px 32px rgba(220, 38, 38, 0.14); }
+    .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .card-icon {
+      width: 38px; height: 38px; border-radius: 11px;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(220, 38, 38, 0.14); border: 1px solid rgba(239, 68, 68, 0.4); color: #EF4444;
+    }
+    .card-icon.bull-green { background: rgba(34, 197, 94, 0.12); border-color: rgba(34, 197, 94, 0.4); color: #22C55E; }
+    .card-tag {
+      font-size: 9.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+      padding: 3px 8px; border-radius: 999px;
+      background: rgba(220, 38, 38, 0.14); border: 1px solid rgba(239, 68, 68, 0.35); color: #FCA5A5;
+    }
+    .card-tag.bull-green { background: rgba(34, 197, 94, 0.12); border-color: rgba(34, 197, 94, 0.35); color: #4ADE80; }
+    .card h3 { font-size: 0.96rem; font-weight: 800; color: #FFFFFF; margin-bottom: 6px; }
+    .card p { font-size: 0.84rem; color: #A1A1AA; line-height: 1.6; }
+    .step-num {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 30px; height: 30px; border-radius: 9px; margin-bottom: 10px;
+      background: rgba(220, 38, 38, 0.16); border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #EF4444; font-size: 12px; font-weight: 900;
+    }
+    .footer {
+      margin-top: 32px;
+      padding-top: 18px;
+      border-top: 1px solid rgba(127, 29, 29, 0.4);
+      text-align: center;
+      font-size: 0.78rem;
+      color: #71717A;
+    }
   </style>
 </head>
 <body>
   <div class="container">
-    <header class="top-brand">
-      <div class="brand-lockup">
-        <div class="brand-bull">
+    <section class="hero-panel">
+      <div class="brand-center">
+        <div class="bull-frame">
           <img src="./icons/brand-bull-mark.png" alt="PipTraderAI Charging Red Bull Logo" />
         </div>
-        <div>
-          <div class="wordmark" aria-label="PipTraderAI">
-            <span class="wm-pip">Pip</span><span class="wm-trader">Trader</span>
-            <span class="wm-ai-box">
-              <span class="wm-ai">AI</span>
-              <span class="wm-trails" aria-hidden="true"><span></span><span></span><span></span></span>
-            </span>
-          </div>
-          <div class="tagline">TRADE SMARTER <b>&bull;</b> PROFIT HIGHER</div>
+        <div class="wordmark" aria-label="PipTraderAI">
+          <span class="wm-pip">Pip</span><span class="wm-trader">Trader</span>
+          <span class="wm-ai-box">
+            <span class="wm-ai">AI</span>
+            <span class="wm-trails" aria-hidden="true"><span></span><span></span><span></span></span>
+          </span>
         </div>
+        <div class="tagline">TRADE SMARTER <b>&bull;</b> PROFIT HIGHER</div>
       </div>
-      <a href="./app/src/main/assets/index.html?app=true" style="text-decoration:none;color:#f8fafc;background:#1e293b;border:1px solid #334155;padding:9px 14px;border-radius:11px;font-size:0.85rem;font-weight:700;">Open App</a>
-    </header>
 
-    <section class="hero-banner">
-      <div class="hero-img-wrap">
-        <img src="./icons/brand-hero.png" alt="PipTraderAI — Trade Smarter • Profit Higher" />
+      <div class="status-row">
+        <span class="pill pill-green"><span class="dot-green"></span>FastAPI MT5 Bridge Ready</span>
+        <span class="pill"><span class="dot-red"></span>1M &amp; 5M Automated Scalper</span>
       </div>
-      <span class="badge"><span class="badge-dot"></span>1M &amp; 5M Automated MT5 Scalping Engine</span>
-      <p class="subtitle">Automated mobile &amp; desktop scalping built for fast execution on MetaTrader 5 accounts. Download the Android app or install on PC, connect your MT5 Bridge, and let PipTraderAI execute.</p>
+
+      <p class="subtitle">Connect your MetaTrader 5 Demo or Live broker via your self-hosted MT5 Bridge, scan live OHLCV candles, and run PipTraderAI automated scalping with built-in risk controls.</p>
 
       <div class="cta-actions">
-        <a class="btn" href="https://github.com/hommiebrian23-ctrl/Pip_Hommie/releases/latest/download/Pip_Hommie.apk">
-          ⬇ Download Mobile App (APK)
+        <a id="apk-download-btn" class="btn-apk" href="https://github.com/hommiebrian23-ctrl/Pip_Hommie/releases/latest/download/Pip_Hommie.apk">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 16V9a7 7 0 0 1 14 0v7"></path><path d="M3 16h18"></path><line x1="8" y1="3" x2="9.5" y2="5.5"></line><line x1="16" y1="3" x2="14.5" y2="5.5"></line><path d="M12 11v8"></path><polyline points="9 16 12 19 15 16"></polyline></svg>
+          <span>Download Android APK</span>
+        </a>
+        <a id="launch-web-btn" class="btn-web" href="./app/src/main/assets/index.html?app=true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+          <span>Open Web Terminal</span>
         </a>
         <button type="button" id="install-pc-btn" class="btn-pc">
-          💻 Install PC App (Windows / Desktop)
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+          <span>Install PC App</span>
         </button>
       </div>
       <div id="pc-install-tip" class="pc-tip"></div>
       <p class="note">Android APK • Windows / Desktop PWA • Always latest release</p>
     </section>
 
-    <div class="card">
-      <h2>How PipTraderAI Works</h2>
-      <p style="color:#cbd5e1;">PipTraderAI monitors live market ticks on 1M and 5M timeframes, calculates high-probability bullish &amp; bearish scalping entries, and sends automated buy/sell orders directly to your connected MetaTrader 5 bridge with built-in risk management.</p>
+    <h2 class="section-title"><span class="section-bar"></span>Core Trading Engine</h2>
+    <div class="grid-3">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"></rect><rect x="2" y="14" width="20" height="7" rx="2"></rect><line x1="6" y1="6.5" x2="6.01" y2="6.5"></line><line x1="6" y1="17.5" x2="6.01" y2="17.5"></line></svg></div>
+          <span class="card-tag bull-green">LOW LATENCY</span>
+        </div>
+        <h3>MT5 Bridge Connection</h3>
+        <p>Direct FastAPI bridge integration with live /api/health, /api/account, dynamic broker symbols, and optional X-API-Key security.</p>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <div class="card-icon bull-green"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="4" x2="6" y2="20"></line><rect x="4" y="8" width="4" height="7" rx="1"></rect><line x1="12" y1="3" x2="12" y2="19"></line><rect x="10" y="6" width="4" height="8" rx="1"></rect><line x1="18" y1="5" x2="18" y2="21"></line><rect x="16" y="10" width="4" height="6" rx="1"></rect></svg></div>
+          <span class="card-tag">EMA • RSI</span>
+        </div>
+        <h3>Automated Scalping Robot</h3>
+        <p>Continuously evaluates M1 &amp; M5 OHLCV candles across Gold, Forex, Crypto, and Indices with dry-run signal checks before going live.</p>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <div class="card-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg></div>
+          <span class="card-tag bull-green">LIVE TICKS</span>
+        </div>
+        <h3>Real-Time Execution</h3>
+        <p>Dispatches instant BUY and SELL orders with Stop Loss, Take Profit, break-even SL protection, and live position PnL sync.</p>
+      </div>
     </div>
 
-    <div class="card">
-      <h2>Setup Instructions</h2>
-      <ol>
-        <li><strong>Download the App:</strong> Tap the Download button above to get the Android APK or install the PC Desktop App.</li>
-        <li><strong>Install on Android:</strong> Open the downloaded APK and allow installation from your browser if prompted.</li>
-        <li><strong>Connect Your MT5 Bridge:</strong> Open PipTraderAI, enter your self-hosted MT5 Bridge URL (local IP or Cloudflare/ngrok tunnel), and run a dry-run check.</li>
-        <li><strong>Start Trading:</strong> Choose your broker symbol, set your lot size, and activate the scalping robot.</li>
-      </ol>
+    <h2 class="section-title"><span class="section-bar"></span>Setup Instructions</h2>
+    <div class="grid-2">
+      <div class="card">
+        <div class="step-num">01</div>
+        <h3>Download APK or Open Web Terminal</h3>
+        <p>Tap Download Android APK above to install on your phone, install the PC Desktop App, or launch the Web Terminal immediately.</p>
+      </div>
+      <div class="card">
+        <div class="step-num">02</div>
+        <h3>Start Your Self-Hosted MT5 Bridge</h3>
+        <p>Run your FastAPI MT5 Bridge on http://127.0.0.1:8000 (or connect from mobile using your LAN IP or Cloudflare/ngrok tunnel).</p>
+      </div>
+      <div class="card">
+        <div class="step-num">03</div>
+        <h3>Run Dry-Run &amp; Connect MT5</h3>
+        <p>Enter your MT5 credentials or use your active terminal session, verify /api/health and /api/account, and inspect the robot signal.</p>
+      </div>
+      <div class="card">
+        <div class="step-num">04</div>
+        <h3>Activate the Scalping Robot</h3>
+        <p>Choose your broker symbol, configure lot size, toggle Auto-Trade ON when ready, and track live fills in the Execution Journal.</p>
+      </div>
     </div>
+
+    <p class="footer">PipTraderAI — Trade Smarter • Profit Higher. Trading leveraged markets involves risk; test on Demo first.</p>
   </div>
   <script>
     (function initDesktopPwaInstall() {
       var deferredPrompt = null;
       var installBtn = document.getElementById('install-pc-btn');
+      var apkBtn = document.getElementById('apk-download-btn');
       var tipEl = document.getElementById('pc-install-tip');
+
+      var isWrappedApp = Boolean(
+        window.__PIPTRADER_NATIVE_APK__ === true ||
+        (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) ||
+        (window.AndroidAiBridge && typeof window.AndroidAiBridge.isNativeApk === 'function' && window.AndroidAiBridge.isNativeApk() === true) ||
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+        window.navigator.standalone === true ||
+        /;\s*wv\)/i.test((navigator && navigator.userAgent) || '')
+      );
+      if (isWrappedApp && apkBtn) {
+        apkBtn.style.display = 'none';
+      }
 
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
