@@ -1,16 +1,14 @@
 /**
  * ============================================================================
- * PIPTRADER AI — MT5 BRIDGE CONNECTION & LIVE ROBOT WIRING (apiVaultManager.js)
+ * PIPTRADER AI — METARPC MT5 REST API CONNECTION & LIVE WIRING (apiVaultManager.js)
  * ============================================================================
- * - Active provider: `mt5Bridge` (self-hosted FastAPI MetaTrader 5 Bridge /
- *   HOMMIE_LOCAL_TRADING_API via Cloudflare Tunnel).
- * - Editable MT5 Bridge URL (default https://realtors-gary-renew-lens.trycloudflare.com)
- *   + HOMMIE_API_KEY (`X-API-Key` & `Authorization: Bearer`) saved in localStorage.
- * - "Test Bridge & Robot Engine" dry-run button: verifies GET /api/health,
- *   GET /api/account, GET /api/market-data/{symbol}, and logs the robot's
- *   signal evaluation (BUY / SELL / WAIT) without placing any live trade.
+ * - Active provider: `metaRpc` (MetaRPC MT5 REST API @ https://mt5.mrpc.pro).
+ * - Editable MetaRPC API Key (`APIKey`) + MetaRPC Terminal ID (`id`) saved
+ *   in localStorage via the API Settings modal.
+ * - Endpoints: /AccountSummary, /SymbolList, /GetQuote, /OpenedOrders,
+ *   /OrderSend, /OrderClose.
  * - Preserves the existing dashboard UI, themes, navigation, backtest tab,
- *   and single trading robot toggle untouched.
+ *   and single trading robot strategy untouched.
  * ============================================================================
  */
 (function initMt5BridgeWiring() {
@@ -313,16 +311,17 @@
         var badge = document.getElementById('mt5-conn-badge');
         var code = err && err.bridgeErrorCode;
         var pillText = 'ERROR';
-        if (code === 'BRIDGE_UNREACHABLE') pillText = 'UNREACHABLE';
+        if (code === 'NETWORK_CORS_ERROR' || code === 'BRIDGE_UNREACHABLE') pillText = 'NET / CORS';
         else if (code === 'INVALID_API_KEY') pillText = 'INVALID KEY';
-        else if (code === 'MT5_NOT_READY') pillText = 'MT5 NOT READY';
+        else if (code === 'TERMINAL_DISCONNECTED' || code === 'MT5_NOT_READY') pillText = 'TERMINAL OFF';
 
         if (badge) {
             badge.textContent = pillText;
             badge.className = 'pill';
-            badge.style.background = code === 'MT5_NOT_READY' ? 'rgba(245,158,11,0.18)' : 'rgba(255,23,68,0.18)';
-            badge.style.borderColor = code === 'MT5_NOT_READY' ? 'rgba(245,158,11,0.45)' : 'rgba(255,59,92,0.5)';
-            badge.style.color = code === 'MT5_NOT_READY' ? '#fbbf24' : '#ff7a92';
+            var isWarn = code === 'TERMINAL_DISCONNECTED' || code === 'MT5_NOT_READY';
+            badge.style.background = isWarn ? 'rgba(245,158,11,0.18)' : 'rgba(255,23,68,0.18)';
+            badge.style.borderColor = isWarn ? 'rgba(245,158,11,0.45)' : 'rgba(255,59,92,0.5)';
+            badge.style.color = isWarn ? '#fbbf24' : '#ff7a92';
         }
         return pillText;
     }
@@ -424,16 +423,16 @@
             balEl.textContent = '$' + shownBal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         }
 
-        safeLog('[MT5 Bridge] Loading broker symbols via GET /api/symbols...', 'text-amber-400');
+        safeLog('[MetaRPC] Loading broker symbols via GET /SymbolList...', 'text-amber-400');
         adapter.getAvailableSymbols()
             .then(function (symbols) {
                 populateDynamicBrokerSymbols(symbols);
-                safeLog('[MT5 Bridge] Loaded ' + symbols.length + ' broker instruments (Metals, Crypto, Forex, Indices).', 'text-luminous');
+                safeLog('[MetaRPC] Loaded ' + symbols.length + ' broker instruments (Metals, Crypto, Forex, Indices).', 'text-luminous');
                 window.dispatchEvent(new CustomEvent('piptrader:broker-symbols-updated', { detail: { symbols: symbols, info: info } }));
                 syncBrokerAccountAndPositions();
             })
             .catch(function (err) {
-                safeLog('[MT5 Bridge ERROR] Could not fetch /api/symbols: ' + err.message, 'text-luminous');
+                safeLog('[MetaRPC ERROR] Could not fetch /SymbolList: ' + err.message, 'text-luminous');
             });
 
         if (balanceSyncTimer) clearInterval(balanceSyncTimer);
@@ -485,7 +484,7 @@
         var exactCode = symInfo ? symInfo.code : symbol;
         var info = adapter.getConnectionInfo();
 
-        safeLog('[MT5 Bridge] POST /api/orders/open: ' + side + ' ' + lot + ' ' + exactCode + ' (SL 6p / TP 12p) -> ' + info.server + '...', 'text-amber-400');
+        safeLog('[MetaRPC] GET /OrderSend: ' + side + ' ' + lot + ' ' + exactCode + ' (SL 6p / TP 12p) -> ' + info.server + '...', 'text-amber-400');
 
         adapter.placeOrder({
             symbol: exactCode,
@@ -496,7 +495,7 @@
             magic: 234000,
             comment: 'PipTraderAI'
         }).then(function (fill) {
-            safeLog('[MT5 Bridge] ' + fill.statusMessage, 'text-buy');
+            safeLog('[MetaRPC] ' + fill.statusMessage, 'text-buy');
             safeToast(side + ' Filled #' + fill.ticketId);
             var listRef = getLivePositionsRef();
             if (listRef) {
@@ -516,7 +515,7 @@
             }
             syncBrokerAccountAndPositions();
         }).catch(function (err) {
-            safeLog('[MT5 Bridge ERROR] Order rejected (' + exactCode + '): ' + err.message, 'text-luminous');
+            safeLog('[MetaRPC ERROR] Order rejected (' + exactCode + '): ' + err.message, 'text-luminous');
             safeToast('Order Rejected: ' + err.message);
         });
     };
@@ -533,16 +532,16 @@
             return originalCloseById.apply(this, arguments);
         }
 
-        safeLog('[MT5 Bridge] POST /api/orders/close #' + pos.ticket + ' (' + pos.pair + ')...', 'text-amber-400');
-        adapter.closePosition(pos.ticket, pos.pair)
+        safeLog('[MetaRPC] GET /OrderClose #' + pos.ticket + ' (' + pos.pair + ' ' + pos.lot + ' lot)...', 'text-amber-400');
+        adapter.closePosition(pos.ticket, pos.pair, pos.lot)
             .then(function (res) {
                 pos.pnl = Number(res.realizedPnl || pos.pnl || 0);
-                safeLog('[MT5 Bridge] ' + res.statusMessage, pos.pnl >= 0 ? 'text-buy' : 'text-luminous');
-                originalCloseById.call(window, id, reason || 'MT5 Bridge Close');
+                safeLog('[MetaRPC] ' + res.statusMessage, pos.pnl >= 0 ? 'text-buy' : 'text-luminous');
+                originalCloseById.call(window, id, reason || 'MetaRPC Close');
                 syncBrokerAccountAndPositions();
             })
             .catch(function (err) {
-                safeLog('[MT5 Bridge ERROR] Close failed #' + pos.ticket + ': ' + err.message, 'text-luminous');
+                safeLog('[MetaRPC ERROR] Close failed #' + pos.ticket + ': ' + err.message, 'text-luminous');
                 safeToast('Close Failed: ' + err.message);
             });
     };
@@ -680,68 +679,40 @@
         }
     };
 
-    // Wire the main dashboard's Connect MT5 button to mt5BridgeProvider:
-    // Sends entered server, login (integer), and password to FastAPI mt5.login(...),
-    // or connects directly to the active MT5 terminal session if left blank.
+    // Wire the main dashboard's Connect MT5 button to MetaRPC MT5 REST API:
+    // Validates via GET https://mt5.mrpc.pro/AccountSummary using saved APIKey + Terminal ID.
     window.toggleMT5Connection = function () {
         if (adapter.isConnected()) {
             clearSavedBridgeSession();
             onBrokerDisconnected();
             return;
         }
-        var bridgeUrl = cfg.getMt5BridgeUrl();
-        var apiKey = cfg.getMt5BridgeApiKey();
-        var serverEl = document.getElementById('mt5-server-input');
-        var loginEl = document.getElementById('mt5-login-id');
-        var passEl = document.getElementById('mt5-password');
+        var apiKey = cfg.getMetaRpcApiKey();
+        var terminalId = cfg.getMetaRpcTerminalId();
         var accTypeEl = document.getElementById('mt5-acc-type');
         var connectBtn = document.getElementById('mt5-connect-btn');
         var badge = document.getElementById('mt5-conn-badge');
 
-        var server = (serverEl && serverEl.value || '').trim();
-        var loginRaw = (loginEl && loginEl.value || '').trim();
-        var password = (passEl && passEl.value) || '';
         var accType = (accTypeEl && accTypeEl.value) || 'Demo';
         var mode = (accType === 'Real' || accType === 'Live') ? 'Live' : 'Demo';
 
+        if (!apiKey) {
+            var missingKeyMsg = 'Enter your MetaRPC API Key in API Settings to connect to https://mt5.mrpc.pro.';
+            setInlineMt5Status('warn', 'MetaRPC API Key Required', missingKeyMsg, true);
+            safeToast('Enter MetaRPC API Key');
+            openBridgeModal();
+            showMsg(missingKeyMsg, 'err');
+            return;
+        }
+
         var connectParams = {
-            apiType: 'mt5Bridge',
-            bridgeUrl: bridgeUrl,
+            apiType: 'metaRpc',
             apiKey: apiKey,
+            terminalId: terminalId,
             mode: mode
         };
 
-        var hasAnyCred = Boolean(server || loginRaw || password);
-        if (hasAnyCred) {
-            var loginInt = parseInt(loginRaw, 10);
-            if (!loginRaw || !isFinite(loginInt) || String(loginInt) !== loginRaw) {
-                var loginErr = 'Enter a valid integer MT5 Login ID (or leave all credential fields blank to use the active MT5 terminal session).';
-                setInlineMt5Status('warn', 'Invalid MT5 Login ID', loginErr, false);
-                safeToast(loginErr);
-                safeLog('[MT5 Bridge] ' + loginErr, 'text-luminous');
-                return;
-            }
-            if (!server) {
-                var srvErr = 'Enter your MT5 Broker Server Name (e.g. JustMarkets-Demo).';
-                setInlineMt5Status('warn', 'Missing MT5 Server', srvErr, false);
-                safeToast(srvErr);
-                safeLog('[MT5 Bridge] ' + srvErr, 'text-luminous');
-                return;
-            }
-            if (!password) {
-                var pwErr = 'Enter your MT5 Password to authenticate account #' + loginInt + '.';
-                setInlineMt5Status('warn', 'Missing MT5 Password', pwErr, false);
-                safeToast(pwErr);
-                safeLog('[MT5 Bridge] ' + pwErr, 'text-luminous');
-                return;
-            }
-            connectParams.server = server;
-            connectParams.login = loginInt;
-            connectParams.password = password;
-            safeLog('[MT5 Bridge] Connecting ' + server + ' #' + loginInt + ' (' + mode + ') via ' + bridgeUrl + '...', 'text-amber-400');
-        } else {
-            safeLog('[MT5 Bridge] Connecting to active MT5 terminal session via ' + bridgeUrl + '...', 'text-amber-400');
-        }
+        safeLog('[MetaRPC] Connecting via GET https://mt5.mrpc.pro/AccountSummary (Terminal ' + terminalId.slice(0, 14) + '...)...', 'text-amber-400');
 
         if (connectBtn) {
             connectBtn.disabled = true;
@@ -754,7 +725,7 @@
             badge.style.borderColor = '';
             badge.style.color = '';
         }
-        setInlineMt5Status('warn', 'Connecting to MT5 Bridge...', bridgeUrl, false);
+        setInlineMt5Status('warn', 'Connecting to MetaRPC MT5...', 'https://mt5.mrpc.pro/AccountSummary', false);
 
         adapter.connect(connectParams).then(function (info) {
             showMsg('', '');
@@ -762,19 +733,19 @@
             onBrokerConnected(info);
             refreshModalView();
         }).catch(function (err) {
-            var errMsg = (err && err.message) ? err.message : String(err || 'Connection failed');
+            var errMsg = (err && err.message) ? err.message : String(err || 'MetaRPC connection failed');
             var errCode = err && err.bridgeErrorCode;
             var errTitle = (err && err.bridgeErrorLabel) || 'Connection Failed';
-            var needsSettings = errCode === 'BRIDGE_UNREACHABLE' || errCode === 'INVALID_API_KEY';
+            var needsSettings = errCode === 'INVALID_API_KEY' || errCode === 'TERMINAL_DISCONNECTED';
 
             setCardErrorBadge(err);
             setInlineMt5Status(
-                errCode === 'MT5_NOT_READY' ? 'warn' : 'err',
+                errCode === 'TERMINAL_DISCONNECTED' ? 'warn' : 'err',
                 errTitle,
                 errMsg,
                 true
             );
-            safeLog('[MT5 Bridge ERROR] ' + errMsg, 'text-luminous');
+            safeLog('[MetaRPC ERROR] ' + errMsg, 'text-luminous');
             safeToast(errTitle);
             setModalConnBadge(false, errTitle);
             if (needsSettings) {
@@ -910,26 +881,26 @@
 
         '    <div id="step-mt5">',
         '      <div class="row" style="margin-bottom:8px;">',
-        '        <span class="badge" style="background:rgba(255,23,68,0.16);border-color:rgba(255,59,92,0.45);color:#ff6b81;">MT5 Bridge • mt5Bridge</span>',
+        '        <span class="badge" style="background:rgba(255,23,68,0.16);border-color:rgba(255,59,92,0.45);color:#ff6b81;">MetaRPC MT5 • https://mt5.mrpc.pro</span>',
         '        <span class="conn-pill" id="m-conn-state">Not Connected</span>',
         '      </div>',
         '      <div id="m-account-strip" class="acct-box"></div>',
-        '      <p class="sub" style="margin-top:0;">Connect to your self-hosted FastAPI bridge (HOMMIE_LOCAL_TRADING_API) over Cloudflare Tunnel for live JustMarkets quotes, account balance/equity, and order execution.</p>',
+        '      <p class="sub" style="margin-top:0;">Connect directly to the MetaRPC MT5 REST API (https://mt5.mrpc.pro) using your APIKey and Terminal ID headers.</p>',
         '      <div class="field">',
-        '        <label class="lbl" for="m-bridge-url">MT5 Bridge URL (Cloudflare Tunnel)</label>',
-        '        <input id="m-bridge-url" class="inp" type="url" inputmode="url" placeholder="https://realtors-gary-renew-lens.trycloudflare.com">',
-        '        <div class="hint">Paste any new trycloudflare.com URL anytime without rebuilding the APK. Trailing slashes are removed automatically.</div>',
+        '        <label class="lbl" for="m-metarpc-key">MetaRPC API Key (APIKey Header)</label>',
+        '        <input id="m-metarpc-key" class="inp" type="password" autocomplete="new-password" placeholder="YOUR_METARPC_API_KEY">',
+        '        <div class="hint" id="m-key-status">Checking MetaRPC API key status...</div>',
         '      </div>',
         '      <div class="field">',
-        '        <label class="lbl" for="m-bridge-key">HOMMIE_API_KEY (X-API-Key &amp; Bearer Header)</label>',
-        '        <input id="m-bridge-key" class="inp" type="password" autocomplete="new-password" placeholder="Enter HOMMIE_API_KEY">',
-        '        <div class="hint" id="m-key-status">Checking API key status...</div>',
+        '        <label class="lbl" for="m-metarpc-id">MetaRPC Terminal ID (id Header)</label>',
+        '        <input id="m-metarpc-id" class="inp" type="text" autocomplete="off" placeholder="mt5_live_c138d2813e346e8c410cf3e1d354226a">',
+        '        <div class="hint">Sent as the id header on every MetaRPC request (/AccountSummary, /GetQuote, /SymbolList, /OrderSend).</div>',
         '      </div>',
         '      <div class="row" style="gap:8px; margin-bottom:10px;">',
         '        <button type="button" id="m-save-btn" class="btn-slate" style="margin-top:0; flex:1; min-height:46px;">Save Settings</button>',
-        '        <button type="button" id="m-connect-btn" class="cta" style="flex:1.4; min-height:46px;">Connect MT5 Bridge</button>',
+        '        <button type="button" id="m-connect-btn" class="cta" style="flex:1.4; min-height:46px;">Connect MetaRPC MT5</button>',
         '      </div>',
-        '      <button type="button" id="m-dry-run-btn" class="test-cta">Test Bridge &amp; Robot Engine</button>',
+        '      <button type="button" id="m-dry-run-btn" class="test-cta">Test MetaRPC &amp; Robot Engine</button>',
         '      <div id="m-dry-run-output" class="dry-box"></div>',
         '      <button type="button" id="m-disconnect-btn" class="btn-slate">Disconnect</button>',
         '    </div>',
@@ -1004,35 +975,33 @@
     function updateKeyStatusHint() {
         var hintEl = shadow.getElementById('m-key-status');
         if (!hintEl) return;
-        var keyVal = cfg.getMt5BridgeApiKey();
-        var src = typeof cfg.getMt5BridgeApiKeySource === 'function' ? cfg.getMt5BridgeApiKeySource() : (keyVal ? 'localStorage' : 'none');
+        var keyVal = cfg.getMetaRpcApiKey();
         if (keyVal) {
-            var srcLabel = src === 'localStorage' ? 'saved in localStorage' : 'loaded from app config';
-            hintEl.textContent = 'Sent cleanly in X-API-Key & Authorization Bearer headers (' + srcLabel + ').';
+            hintEl.textContent = 'APIKey saved in localStorage and sent on every MetaRPC request.';
             hintEl.style.color = '#4ade80';
         } else {
-            hintEl.textContent = 'No API key set. Paste your HOMMIE_API_KEY above if FastAPI auth is enabled.';
+            hintEl.textContent = 'No MetaRPC API Key saved yet. Paste your APIKey above.';
             hintEl.style.color = '#94a3b8';
         }
     }
 
     function hydrateBridgeInputs() {
-        var urlInput = shadow.getElementById('m-bridge-url');
-        var keyInput = shadow.getElementById('m-bridge-key');
-        if (urlInput) urlInput.value = cfg.getMt5BridgeUrl();
-        if (keyInput) keyInput.value = cfg.getMt5BridgeApiKey();
+        var keyInput = shadow.getElementById('m-metarpc-key');
+        var idInput = shadow.getElementById('m-metarpc-id');
+        if (keyInput) keyInput.value = cfg.getMetaRpcApiKey();
+        if (idInput) idInput.value = cfg.getMetaRpcTerminalId();
         updateKeyStatusHint();
     }
 
     function persistBridgeInputsFromModal() {
-        var urlInput = shadow.getElementById('m-bridge-url');
-        var keyInput = shadow.getElementById('m-bridge-key');
-        var sanitizedUrl = cfg.setMt5BridgeUrl(urlInput ? urlInput.value : '');
-        var trimmedKey = cfg.setMt5BridgeApiKey(keyInput ? keyInput.value : '');
-        if (urlInput) urlInput.value = sanitizedUrl;
+        var keyInput = shadow.getElementById('m-metarpc-key');
+        var idInput = shadow.getElementById('m-metarpc-id');
+        var trimmedKey = cfg.setMetaRpcApiKey(keyInput ? keyInput.value : '');
+        var trimmedId = cfg.setMetaRpcTerminalId(idInput ? idInput.value : '');
         if (keyInput) keyInput.value = trimmedKey;
+        if (idInput) idInput.value = trimmedId;
         updateKeyStatusHint();
-        return { bridgeUrl: sanitizedUrl, apiKey: trimmedKey };
+        return { apiKey: trimmedKey, terminalId: trimmedId };
     }
 
     function refreshModalView() {
@@ -1074,33 +1043,31 @@
         if (e.target === shadow.getElementById('m-backdrop')) closeBridgeModal();
     });
 
-    // Save Bridge URL & HOMMIE_API_KEY to localStorage immediately without rebuilding APK
+    // Save MetaRPC API Key & Terminal ID to localStorage immediately
     shadow.getElementById('m-save-btn').addEventListener('click', function () {
         var saved = persistBridgeInputsFromModal();
         showMsg(
-            'Saved to localStorage — Bridge URL: ' + saved.bridgeUrl +
-            (saved.apiKey ? ' • HOMMIE_API_KEY configured.' : ' • No API key set.'),
-            'ok'
+            'Saved to localStorage — Terminal ID: ' + saved.terminalId +
+            (saved.apiKey ? ' • MetaRPC APIKey configured.' : ' • MetaRPC APIKey is empty.'),
+            saved.apiKey ? 'ok' : 'err'
         );
-        safeLog('[MT5 Bridge] Settings saved: ' + saved.bridgeUrl, 'text-buy');
-        safeToast('MT5 Bridge settings saved');
+        safeLog('[MetaRPC] Settings saved (Terminal ID: ' + saved.terminalId + ').', 'text-buy');
+        safeToast('MetaRPC settings saved');
     });
 
-    // Save & Connect to FastAPI MT5 Bridge (GET /api/health + optional POST /api/connect + GET /api/account)
+    // Save & Connect to MetaRPC MT5 REST API (GET https://mt5.mrpc.pro/AccountSummary)
     shadow.getElementById('m-connect-btn').addEventListener('click', function () {
         var btn = shadow.getElementById('m-connect-btn');
         var saved = persistBridgeInputsFromModal();
-        var bridgeUrl = saved.bridgeUrl;
-        var apiKey = saved.apiKey;
 
         btn.disabled = true;
         btn.textContent = 'Connecting...';
         showMsg('', '');
 
         adapter.connect({
-            apiType: 'mt5Bridge',
-            bridgeUrl: bridgeUrl,
-            apiKey: apiKey
+            apiType: 'metaRpc',
+            apiKey: saved.apiKey,
+            terminalId: saved.terminalId
         }).then(function (info) {
             showMsg('', '');
             saveLastBridgeMeta(info.bridgeUrl, info.server, info.login || info.accountId, info.mode, true);
@@ -1109,47 +1076,45 @@
             setModalConnBadge(true, 'Connected');
             showMsg(
                 'Connected (200 OK) — ' + info.server + ' #' + (info.login || info.accountId) +
-                ' (' + info.mode + '). Symbols, live market data, and candles synced.',
+                ' (' + info.mode + '). Balance: ' + Number(info.balance || 0).toFixed(2) +
+                ' | Equity: ' + Number(info.equity || info.balance || 0).toFixed(2) + ' ' + (info.currency || 'USD'),
                 'ok'
             );
         }).catch(function (err) {
-            var errMsg = (err && err.message) ? err.message : String(err || 'Bridge connection failed');
+            var errMsg = (err && err.message) ? err.message : String(err || 'MetaRPC connection failed');
             var errTitle = (err && err.bridgeErrorLabel) || 'Not Connected';
             setModalConnBadge(false, errTitle);
             setCardErrorBadge(err);
             showMsg(errMsg, 'err');
-            safeLog('[MT5 Bridge ERROR] ' + errMsg, 'text-luminous');
+            safeLog('[MetaRPC ERROR] ' + errMsg, 'text-luminous');
         }).finally(function () {
             btn.disabled = false;
-            btn.textContent = 'Connect MT5 Bridge';
+            btn.textContent = 'Connect MetaRPC MT5';
         });
     });
 
-    // Dry-run check: GET /api/health -> GET /api/account -> GET /api/market-data/{symbol} -> GET /api/candles/{symbol}
+    // Dry-run check: GET /AccountSummary -> GET /SymbolList -> GET /GetQuote
     // NEVER places a live order unless Auto-Trade is explicitly toggled ON.
     shadow.getElementById('m-dry-run-btn').addEventListener('click', function () {
         var btn = shadow.getElementById('m-dry-run-btn');
         var outBox = shadow.getElementById('m-dry-run-output');
         var saved = persistBridgeInputsFromModal();
-        var bridgeUrl = saved.bridgeUrl;
-        var apiKey = saved.apiKey;
         var pairEl = document.getElementById('ea-pair');
         var activeSymbol = (pairEl && pairEl.value) || 'XAUUSD';
         var autoTradeOn = typeof eaRunning !== 'undefined' && Boolean(eaRunning);
 
         btn.disabled = true;
-        btn.textContent = 'Running Dry-Run Check...';
+        btn.textContent = 'Testing MetaRPC...';
         showMsg('', '');
         outBox.className = 'dry-box show';
         outBox.textContent =
-            '1/4 Checking GET ' + bridgeUrl + '/api/health ...\n' +
-            '2/4 Checking GET ' + bridgeUrl + '/api/account ...\n' +
-            '3/4 Fetching GET ' + bridgeUrl + '/api/market-data/' + activeSymbol + ' ...\n' +
-            '4/4 Evaluating robot signal on GET /api/candles/' + activeSymbol + ' ...';
+            '1/3 Checking GET https://mt5.mrpc.pro/AccountSummary ...\n' +
+            '2/3 Fetching GET https://mt5.mrpc.pro/SymbolList ...\n' +
+            '3/3 Fetching GET https://mt5.mrpc.pro/GetQuote?symbol=' + activeSymbol + ' ...';
 
         adapter.runBridgeDryRun({
-            bridgeUrl: bridgeUrl,
-            apiKey: apiKey,
+            apiKey: saved.apiKey,
+            terminalId: saved.terminalId,
             symbol: activeSymbol,
             timeframe: 'M1',
             count: 200
@@ -1171,9 +1136,9 @@
             var emaSlowVal = ev.emaSlow != null ? ev.emaSlow.toFixed(dec) : '-';
 
             var summaryLines = [
-                'HEALTH  : 200 OK (' + res.health.latencyMs + 'ms) @ ' + res.health.bridgeUrl + '/api/health',
-                'ACCOUNT : #' + (acc.login || acc.accountId || 'MT5') + ' (' + (acc.server || 'MT5') + ') | Bal ' + Number(acc.balance || 0).toFixed(2) + ' | Eq ' + Number(acc.equity || acc.balance || 0).toFixed(2),
-                'TICK    : ' + sym + ' | Bid ' + Number(tick.bid || 0).toFixed(dec) + ' | Ask ' + Number(tick.ask || 0).toFixed(dec) + ' | Spd ' + Number(tick.spread || 0).toFixed(dec),
+                'HEALTH  : 200 OK (' + res.health.latencyMs + 'ms) @ https://mt5.mrpc.pro/AccountSummary',
+                'ACCOUNT : #' + (acc.login || acc.accountId || 'MT5') + ' (' + (acc.server || 'MetaRPC') + ') | Bal ' + Number(acc.balance || 0).toFixed(2) + ' | Eq ' + Number(acc.equity || acc.balance || 0).toFixed(2),
+                'QUOTE   : ' + sym + ' | Bid ' + Number(tick.bid || 0).toFixed(dec) + ' | Ask ' + Number(tick.ask || 0).toFixed(dec) + ' | Spd ' + Number(tick.spread || 0).toFixed(dec),
                 'CANDLES : ' + res.candlesCount + ' ' + res.timeframe + ' bars | EMA8 ' + emaFastVal + ' | EMA21 ' + emaSlowVal + ' | RSI14 ' + (ev.rsi14 != null ? ev.rsi14.toFixed(1) : '-'),
                 'ROBOT   : ' + ev.signal + ' — ' + ev.reason,
                 'MODE    : DRY-RUN (No order placed • Auto-Trade is ' + (autoTradeOn ? 'ON' : 'OFF') + ')'
@@ -1190,9 +1155,9 @@
                 outBox.appendChild(div);
             });
 
-            showMsg('Bridge Connected (200 OK)! Robot evaluated: ' + ev.signal + ' (no live trade placed).', 'ok');
+            showMsg('MetaRPC Connected (200 OK)! Quote verified for ' + sym + ' (no live trade placed).', 'ok');
             safeLog(
-                '[DRY-RUN] /api/health & /api/account 200 OK (' + res.health.latencyMs + 'ms) | ' + sym +
+                '[DRY-RUN] MetaRPC /AccountSummary 200 OK (' + res.health.latencyMs + 'ms) | ' + sym +
                 ' Bid ' + Number(tick.bid || 0).toFixed(dec) + ' Ask ' + Number(tick.ask || 0).toFixed(dec) +
                 ' | Signal: ' + ev.signal + ' (' + ev.reason + ') | No live trade placed.',
                 ev.signal === 'BUY' ? 'text-buy' : (ev.signal === 'SELL' ? 'text-luminous' : 'text-amber-400')
@@ -1206,7 +1171,7 @@
             safeLog('[DRY-RUN ERROR] ' + errMsg, 'text-luminous');
         }).finally(function () {
             btn.disabled = false;
-            btn.textContent = 'Test Bridge & Robot Engine';
+            btn.textContent = 'Test MetaRPC & Robot Engine';
         });
     });
 

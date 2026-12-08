@@ -7,8 +7,7 @@
  *   - Deriv WebSocket API (API Token + App ID)
  *   - Capital.com Demo / Live REST API (API Key + Identifier + Password)
  *   - OANDA v20 Practice / Live REST API (Access Token + Account ID)
- *   - Multi-Broker MT5 Bridge (Custom REST/WS Bridge URL + MT5 Credentials)
- *   - Future Backend Middleware Mode (when appConfig.API_CONFIG_MODE === 'backend_middleware')
+ *   - MetaRPC MT5 REST API (https://mt5.mrpc.pro with APIKey & Terminal id headers)
  *
  * Exposes `window.PipTraderBrokerAdapter` with:
  *   connect, disconnect, isConnected, getConnectionInfo,
@@ -1380,74 +1379,38 @@
     }
 
     // =========================================================================
-    // PROVIDER 4: SELF-HOSTED FASTAPI MT5 BRIDGE (PRIMARY ACTIVE PROVIDER)
+    // PROVIDER 4: METARPC MT5 REST API (PRIMARY ACTIVE PROVIDER)
+    // Base URL: https://mt5.mrpc.pro
+    // Required Headers on EVERY request: APIKey, id, Accept: application/json
     // =========================================================================
-    var DEFAULT_CLOUDFLARE_BRIDGE_URL = 'https://realtors-gary-renew-lens.trycloudflare.com';
+    var METARPC_BASE_URL = 'https://mt5.mrpc.pro';
+    var DEFAULT_METARPC_TERMINAL_ID = 'mt5_live_c138d2813e346e8c410cf3e1d354226a';
 
-    function validateBridgeUrl(rawUrl) {
-        var appCfg = window.PipTraderConfig;
-        var trimmed = String(rawUrl || '').trim();
-        if (!trimmed) {
-            trimmed = (appCfg && typeof appCfg.getMt5BridgeUrl === 'function')
-                ? appCfg.getMt5BridgeUrl()
-                : DEFAULT_CLOUDFLARE_BRIDGE_URL;
-        }
-        if (appCfg && typeof appCfg.sanitizeBridgeUrl === 'function') {
-            trimmed = appCfg.sanitizeBridgeUrl(trimmed);
-        } else {
-            trimmed = trimmed.replace(/[?#].*$/, '').trim().replace(/\/docs\/?$/i, '').replace(/\/+$/, '');
-            if (!/^https?:\/\//i.test(trimmed)) {
-                var isLocal = /^(127\.0\.0\.1|localhost|192\.168\.|10\.)/i.test(trimmed);
-                trimmed = (isLocal ? 'http://' : 'https://') + trimmed;
-            }
-            trimmed = trimmed.replace(/\/+$/, '');
-        }
-        var parsed;
-        try {
-            parsed = new URL(trimmed);
-        } catch (_) {
-            throw new Error('Invalid MT5 Bridge URL: ' + trimmed);
-        }
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-            throw new Error('MT5 Bridge URL must start with http:// or https://');
-        }
-        return trimmed.replace(/\/+$/, '');
-    }
-
-    function joinBridgeUrl(baseUrl, path) {
-        var cleanBase = String(baseUrl || '').trim().replace(/\/+$/, '');
+    function joinMetaRpcUrl(path) {
+        var cleanBase = METARPC_BASE_URL.replace(/\/+$/, '');
         var cleanPath = '/' + String(path || '').trim().replace(/^\/+/, '');
         return cleanBase + cleanPath;
     }
 
-    function extractErrorDetail(res) {
+    function extractMetaRpcErrorDetail(res) {
         var rawText = String((res && res.text) || '').trim();
         if (!rawText) return '';
         var parsed = parseJsonSafe(rawText);
         if (parsed && typeof parsed === 'object') {
-            var detail = parsed.detail || parsed.error || parsed.message || parsed.reason;
+            var detail = parsed.message || parsed.Message || parsed.error || parsed.Error || parsed.detail || parsed.Detail || parsed.description || parsed.code;
             if (typeof detail === 'string' && detail.trim()) return detail.trim();
             if (detail != null) {
                 try { return JSON.stringify(detail); } catch (_) {}
             }
         }
-        // Avoid dumping giant HTML error pages from Cloudflare
         if (/^<!doctype html|^<html/i.test(rawText)) {
             var titleMatch = rawText.match(/<title[^>]*>([^<]+)<\/title>/i);
-            return titleMatch ? titleMatch[1].trim() : 'HTML error page returned by tunnel/proxy';
+            return titleMatch ? titleMatch[1].trim() : 'HTML error page returned by MetaRPC';
         }
         return rawText.length > 260 ? rawText.slice(0, 260) + '...' : rawText;
     }
 
-    function formatBridgeHttpError(res) {
-        var detail = extractErrorDetail(res);
-        if (detail) {
-            return 'HTTP ' + res.status + ': ' + detail;
-        }
-        return 'HTTP ' + res.status + ' (empty response)';
-    }
-
-    function createClassifiedBridgeError(code, label, detail) {
+    function createClassifiedMetaRpcError(code, label, detail) {
         var msg = detail ? (label + ' — ' + detail) : label;
         var err = new Error(msg);
         err.bridgeErrorCode = code;
@@ -1455,65 +1418,36 @@
         return err;
     }
 
-    function classifyBridgeHttpFailure(endpointLabel, res) {
+    function classifyMetaRpcHttpFailure(endpointLabel, res) {
         var status = Number((res && res.status) || 0);
-        var detail = extractErrorDetail(res);
-        var lower = detail.toLowerCase();
+        var detail = extractMetaRpcErrorDetail(res);
 
         if (status === 401 || status === 403) {
-            return createClassifiedBridgeError(
+            return createClassifiedMetaRpcError(
                 'INVALID_API_KEY',
                 'Invalid API Key (' + status + ')',
-                detail || 'Check HOMMIE_API_KEY in MT5 Bridge Settings.'
+                detail || 'Check your MetaRPC APIKey in API Settings.'
             );
         }
-        if (status === 503) {
-            if (lower.indexOf('api key') !== -1 || lower.indexOf('api_key') !== -1 || lower.indexOf('unauthorized') !== -1 || lower.indexOf('auth') !== -1 || lower.indexOf('secret') !== -1) {
-                return createClassifiedBridgeError(
-                    'INVALID_API_KEY',
-                    'Invalid API Key (503)',
-                    detail || 'Bridge API key configuration mismatch on server.'
-                );
-            }
-            if (lower.indexOf('tunnel') !== -1 || lower.indexOf('cloudflare') !== -1 || lower.indexOf('origin') !== -1) {
-                return createClassifiedBridgeError(
-                    'BRIDGE_UNREACHABLE',
-                    'Bridge Unreachable (503)',
-                    detail || 'Cloudflare Tunnel cannot reach local FastAPI server.'
-                );
-            }
-            return createClassifiedBridgeError(
-                'MT5_NOT_READY',
-                'MT5 Terminal Not Ready (503)',
-                detail || 'Start MetaTrader 5 on the host PC or provide valid MT5 login credentials.'
+        if (status === 404 || status === 500 || status === 502 || status === 503 || status === 504) {
+            return createClassifiedMetaRpcError(
+                'TERMINAL_DISCONNECTED',
+                'Terminal Disconnected or Invalid Terminal ID (' + status + ')',
+                detail || 'Verify your MetaRPC Terminal ID and ensure your MT5 terminal session is active.'
             );
         }
-        if (status === 502 || status === 504 || status === 520 || status === 521 || status === 522 || status === 523 || status === 524 || status === 530) {
-            return createClassifiedBridgeError(
-                'BRIDGE_UNREACHABLE',
-                'Bridge Unreachable (' + status + ')',
-                detail || 'Cloudflare Tunnel is offline or FastAPI bridge is not running.'
-            );
-        }
-        if (lower.indexOf('not initialized') !== -1 || lower.indexOf('not ready') !== -1 || lower.indexOf('terminal') !== -1 && lower.indexOf('connect') !== -1) {
-            return createClassifiedBridgeError(
-                'MT5_NOT_READY',
-                'MT5 Terminal Not Ready (' + status + ')',
-                detail
-            );
-        }
-        return createClassifiedBridgeError(
-            'BRIDGE_ERROR',
-            endpointLabel + ' failed (' + formatBridgeHttpError(res) + ')',
-            ''
+        return createClassifiedMetaRpcError(
+            'METARPC_ERROR',
+            endpointLabel + ' failed (HTTP ' + status + ')',
+            detail || 'Unexpected response from MetaRPC.'
         );
     }
 
-    function classifyBridgeNetworkFailure(err, targetUrl) {
+    function classifyMetaRpcNetworkFailure(err) {
         if (err && err.bridgeErrorCode) return err;
         var raw = (err && err.message) ? String(err.message) : String(err || 'Network error');
         var lower = raw.toLowerCase();
-        var isNet = lower.indexOf('failed to fetch') !== -1 ||
+        var isNetOrCors = lower.indexOf('failed to fetch') !== -1 ||
             lower.indexOf('network') !== -1 ||
             lower.indexOf('resolve host') !== -1 ||
             lower.indexOf('connection refused') !== -1 ||
@@ -1522,13 +1456,12 @@
             lower.indexOf('timeout') !== -1 ||
             lower.indexOf('ssl') !== -1 ||
             lower.indexOf('cors') !== -1 ||
-            lower.indexOf('load failed') !== -1 ||
-            lower.indexOf('err_name_not_resolved') !== -1;
-        if (isNet) {
-            return createClassifiedBridgeError(
-                'BRIDGE_UNREACHABLE',
-                'Bridge Unreachable',
-                'Could not reach ' + (targetUrl || 'MT5 Bridge') + ' (' + raw + '). Check your Cloudflare Tunnel URL in MT5 Bridge Settings.'
+            lower.indexOf('load failed') !== -1;
+        if (isNetOrCors) {
+            return createClassifiedMetaRpcError(
+                'NETWORK_CORS_ERROR',
+                'Network / CORS Error',
+                'Could not reach ' + METARPC_BASE_URL + ' (' + raw + '). Check internet access or CORS headers if running in a browser.'
             );
         }
         return err instanceof Error ? err : new Error(raw);
@@ -1626,231 +1559,190 @@
         };
     }
 
-    function createMt5BridgeProvider() {
-        var bridgeUrl = '';
+    function pickField(obj, keys) {
+        if (!obj || typeof obj !== 'object') return undefined;
+        for (var i = 0; i < keys.length; i++) {
+            if (obj[keys[i]] !== undefined && obj[keys[i]] !== null) {
+                return obj[keys[i]];
+            }
+        }
+        return undefined;
+    }
+
+    function createMetaRpcProvider() {
         var apiKey = '';
+        var terminalId = DEFAULT_METARPC_TERMINAL_ID;
         var pollTimer = null;
 
-        function buildHeaders(overrideKey) {
-            var key = overrideKey !== undefined ? String(overrideKey || '').trim() : String(apiKey || '').trim();
-            var h = {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'ngrok-skip-browser-warning': 'true'
-            };
-            if (key) {
-                h['X-API-Key'] = key;
-                h['Authorization'] = 'Bearer ' + key;
-            }
-            return h;
-        }
-
-        function resolveConfigUrlAndKey(cfg) {
+        function resolveCredentials(cfg) {
             var appCfg = window.PipTraderConfig;
-            var rawUrl = (cfg && cfg.bridgeUrl) ||
-                (appCfg && typeof appCfg.getMt5BridgeUrl === 'function' && appCfg.getMt5BridgeUrl()) ||
-                DEFAULT_CLOUDFLARE_BRIDGE_URL;
             var rawKey = (cfg && cfg.apiKey !== undefined)
                 ? cfg.apiKey
-                : ((cfg && cfg.middlewareApiKey !== undefined)
-                    ? cfg.middlewareApiKey
-                    : ((appCfg && typeof appCfg.getMt5BridgeApiKey === 'function' && appCfg.getMt5BridgeApiKey()) || ''));
+                : (apiKey || (appCfg && typeof appCfg.getMetaRpcApiKey === 'function' && appCfg.getMetaRpcApiKey()) || '');
+            var rawId = (cfg && cfg.terminalId !== undefined)
+                ? cfg.terminalId
+                : (terminalId || (appCfg && typeof appCfg.getMetaRpcTerminalId === 'function' && appCfg.getMetaRpcTerminalId()) || DEFAULT_METARPC_TERMINAL_ID);
+
+            var cleanKey = String(rawKey || '').trim();
+            if (cleanKey === 'YOUR_METARPC_API_KEY') cleanKey = '';
+            var cleanId = String(rawId || '').trim();
+
+            if (!cleanKey) {
+                throw createClassifiedMetaRpcError(
+                    'INVALID_API_KEY',
+                    'Invalid API Key (Missing)',
+                    'Enter your MetaRPC APIKey in API Settings before connecting.'
+                );
+            }
+            if (!cleanId) {
+                throw createClassifiedMetaRpcError(
+                    'TERMINAL_DISCONNECTED',
+                    'Invalid Terminal ID (Missing)',
+                    'Enter your MetaRPC Terminal ID in API Settings before connecting.'
+                );
+            }
+            return { apiKey: cleanKey, terminalId: cleanId };
+        }
+
+        function buildHeaders(creds) {
+            var key = creds && creds.apiKey != null ? String(creds.apiKey).trim() : String(apiKey || '').trim();
+            var id = creds && creds.terminalId != null ? String(creds.terminalId).trim() : String(terminalId || '').trim();
             return {
-                url: validateBridgeUrl(rawUrl),
-                key: String(rawKey || '').trim()
+                'APIKey': key,
+                'id': id,
+                'Accept': 'application/json'
             };
         }
 
-        function bridgeFetch(method, targetBaseUrl, path, headers, bodyObj) {
-            var fullUrl = joinBridgeUrl(targetBaseUrl, path);
-            return httpRequest(method, fullUrl, headers, bodyObj).catch(function (err) {
-                throw classifyBridgeNetworkFailure(err, targetBaseUrl);
+        function metaRpcGet(path, creds) {
+            var fullUrl = joinMetaRpcUrl(path);
+            return httpRequest('GET', fullUrl, buildHeaders(creds), null).catch(function (err) {
+                throw classifyMetaRpcNetworkFailure(err);
             });
         }
 
-        function parseAccountResponse(data, fallbackServer, fallbackMode) {
-            var acc = (data && (data.account || data.data)) || data || {};
-            var bal = Number(acc.balance != null ? acc.balance : 0);
-            var eq = Number(acc.equity != null ? acc.equity : bal);
-            var margin = Number(acc.margin != null ? acc.margin : 0);
-            var freeMargin = Number(acc.margin_free != null ? acc.margin_free : (acc.free_margin != null ? acc.free_margin : (eq - margin)));
-            var tradeModeRaw = String(acc.trade_mode != null ? acc.trade_mode : (acc.mode || fallbackMode || 'Demo')).toLowerCase();
-            var mode = (tradeModeRaw === 'real' || tradeModeRaw === 'live' || tradeModeRaw === '2') ? 'Live' : 'Demo';
-            var loginStr = String(acc.login != null ? acc.login : (acc.account || 'MT5'));
-            var serverStr = String(acc.server || fallbackServer || bridgeUrl);
+        function parseAccountSummary(raw, activeTerminalId, fallbackMode) {
+            var acc = (raw && (raw.account || raw.AccountSummary || raw.data || raw.result)) || raw;
+            if (!acc || typeof acc !== 'object') {
+                throw createClassifiedMetaRpcError(
+                    'TERMINAL_DISCONNECTED',
+                    'Terminal Disconnected or Invalid Terminal ID',
+                    'MetaRPC AccountSummary returned invalid JSON.'
+                );
+            }
+
+            var rawBal = pickField(acc, ['balance', 'Balance']);
+            var rawEq = pickField(acc, ['equity', 'Equity']);
+            var hasValidNumbers = (rawBal !== undefined && isFinite(Number(rawBal))) ||
+                (rawEq !== undefined && isFinite(Number(rawEq)));
+
+            if (!hasValidNumbers) {
+                var errHint = pickField(acc, ['message', 'Message', 'error', 'Error', 'detail']);
+                throw createClassifiedMetaRpcError(
+                    'TERMINAL_DISCONNECTED',
+                    'Terminal Disconnected or Invalid Terminal ID',
+                    errHint ? String(errHint) : 'AccountSummary response did not contain valid balance/equity data.'
+                );
+            }
+
+            var bal = Number(rawBal !== undefined ? rawBal : rawEq);
+            var eq = Number(rawEq !== undefined ? rawEq : bal);
+            var margin = Number(pickField(acc, ['margin', 'Margin']) || 0);
+            var freeMarginRaw = pickField(acc, ['freeMargin', 'FreeMargin', 'marginFree', 'margin_free', 'MarginFree']);
+            var freeMargin = freeMarginRaw !== undefined ? Number(freeMarginRaw) : (eq - margin);
+            var profitRaw = pickField(acc, ['profit', 'Profit', 'unrealizedPnl']);
+            var profit = profitRaw !== undefined ? Number(profitRaw) : (eq - bal);
+            var currency = String(pickField(acc, ['currency', 'Currency']) || 'USD');
+            var loginRaw = pickField(acc, ['login', 'Login', 'account', 'Account', 'accountNumber']);
+            var shortId = String(activeTerminalId || terminalId || 'MT5').slice(-8);
+            var loginStr = loginRaw != null && String(loginRaw).trim() !== '' ? String(loginRaw) : shortId;
+            var serverStr = String(pickField(acc, ['server', 'Server', 'company', 'Company', 'broker']) || 'MetaRPC MT5');
+            var rawMode = String(pickField(acc, ['type', 'Type', 'tradeMode', 'trade_mode', 'mode']) || fallbackMode || '').toLowerCase();
+            var mode = (rawMode.indexOf('real') !== -1 || rawMode.indexOf('live') !== -1 || String(activeTerminalId || '').indexOf('live') !== -1) ? 'Live' : 'Demo';
+
             return {
-                provider: 'MT5 Bridge',
-                bridgeUrl: bridgeUrl,
+                provider: 'MetaRPC MT5',
+                bridgeUrl: METARPC_BASE_URL,
+                terminalId: activeTerminalId || terminalId,
                 accountId: loginStr,
                 login: loginStr,
-                currency: acc.currency || 'USD',
+                currency: currency,
                 balance: bal,
                 equity: eq,
                 margin: margin,
                 freeMargin: freeMargin,
-                unrealizedPnl: Number(acc.profit != null ? acc.profit : (eq - bal)),
+                unrealizedPnl: profit,
                 mode: mode,
                 server: serverStr
             };
         }
 
-        function isHealthTerminalNotReady(healthData) {
-            if (!healthData || typeof healthData !== 'object') return false;
-            if (healthData.mt5_connected === false || healthData.mt5_initialized === false || healthData.terminal_ready === false || healthData.connected === false) {
-                return true;
-            }
-            var st = String(healthData.status || healthData.mt5_status || '').toLowerCase();
-            return st === 'not_ready' || st === 'disconnected' || st === 'mt5_not_ready';
+        function normalizeMetaRpcCandles(rawList) {
+            if (!Array.isArray(rawList)) return [];
+            var mapped = rawList.map(function (c) {
+                if (!c || typeof c !== 'object') return null;
+                return {
+                    time: pickField(c, ['time', 'Time', 'timestamp', 'Timestamp', 'date', 'Date', 't']),
+                    open: pickField(c, ['open', 'Open', 'openPrice', 'OpenPrice', 'o']),
+                    high: pickField(c, ['high', 'High', 'highPrice', 'HighPrice', 'h']),
+                    low: pickField(c, ['low', 'Low', 'lowPrice', 'LowPrice', 'l']),
+                    close: pickField(c, ['close', 'Close', 'closePrice', 'ClosePrice', 'c']),
+                    volume: pickField(c, ['tickVolume', 'TickVolume', 'volume', 'Volume', 'v']) || 0
+                };
+            }).filter(Boolean);
+            return normalizeCandles(mapped);
         }
 
         return {
-            buildHeaders: buildHeaders,
-
             checkHealth: function (cfg) {
-                var resolved;
+                var creds;
                 try {
-                    resolved = cfg && (cfg.bridgeUrl || cfg.apiKey !== undefined)
-                        ? resolveConfigUrlAndKey(cfg)
-                        : { url: bridgeUrl || resolveConfigUrlAndKey({}).url, key: apiKey };
+                    creds = resolveCredentials(cfg);
                 } catch (e) {
                     return Promise.reject(e);
                 }
                 var t0 = Date.now();
-                return bridgeFetch('GET', resolved.url, '/api/health', buildHeaders(resolved.key), null)
-                    .then(function (res) {
-                        if (!res.ok) {
-                            throw classifyBridgeHttpFailure('GET /api/health', res);
-                        }
-                        var data = parseJsonSafe(res.text) || { status: 'ok' };
-                        return {
-                            ok: true,
-                            status: res.status,
-                            latencyMs: Date.now() - t0,
-                            data: data,
-                            bridgeUrl: resolved.url,
-                            terminalNotReady: isHealthTerminalNotReady(data)
-                        };
-                    });
-            },
-
-            getStatus: function (cfg) {
-                var resolved;
-                try {
-                    resolved = cfg && (cfg.bridgeUrl || cfg.apiKey !== undefined)
-                        ? resolveConfigUrlAndKey(cfg)
-                        : { url: bridgeUrl || resolveConfigUrlAndKey({}).url, key: apiKey };
-                } catch (e) {
-                    return Promise.reject(e);
-                }
-                return bridgeFetch('GET', resolved.url, '/api/status', buildHeaders(resolved.key), null)
-                    .then(function (res) {
-                        if (!res.ok) {
-                            throw classifyBridgeHttpFailure('GET /api/status', res);
-                        }
-                        return parseJsonSafe(res.text) || { status: 'ok' };
-                    });
+                return metaRpcGet('/AccountSummary', creds).then(function (res) {
+                    if (!res.ok) {
+                        throw classifyMetaRpcHttpFailure('GET /AccountSummary', res);
+                    }
+                    var data = parseJsonSafe(res.text);
+                    var account = parseAccountSummary(data, creds.terminalId, cfg && cfg.mode);
+                    return {
+                        ok: true,
+                        status: res.status,
+                        latencyMs: Date.now() - t0,
+                        data: data,
+                        account: account,
+                        bridgeUrl: METARPC_BASE_URL
+                    };
+                });
             },
 
             connect: function (cfg) {
                 var options = cfg || {};
-                var resolved;
+                var creds;
                 try {
-                    resolved = resolveConfigUrlAndKey(options);
+                    creds = resolveCredentials(options);
                 } catch (e) {
                     return Promise.reject(e);
                 }
-                bridgeUrl = resolved.url;
-                apiKey = resolved.key;
+                apiKey = creds.apiKey;
+                terminalId = creds.terminalId;
 
-                var serverVal = String(options.server || '').trim();
-                var fallbackServerVal = String(options.fallbackServer || options.serverName || serverVal || '').trim();
-                var loginRaw = options.login != null ? String(options.login).trim() : (options.accountNumber != null ? String(options.accountNumber).trim() : '');
-                var passwordVal = String(options.password || options.mt5Password || '');
-                var hasCreds = Boolean(serverVal || loginRaw || passwordVal);
-                var loginPayload = null;
-
-                if (hasCreds) {
-                    var parsedLogin = parseInt(loginRaw, 10);
-                    if (!loginRaw || !isFinite(parsedLogin) || String(parsedLogin) !== loginRaw) {
-                        return Promise.reject(new Error('MT5 Login ID must be a valid integer account number (or leave all fields blank to use the active MT5 terminal session).'));
+                return metaRpcGet('/AccountSummary', creds).then(function (res) {
+                    if (!res.ok) {
+                        throw classifyMetaRpcHttpFailure('GET /AccountSummary', res);
                     }
-                    if (!serverVal) {
-                        return Promise.reject(new Error('Enter the MT5 Broker Server Name (e.g. JustMarkets-Demo).'));
-                    }
-                    if (!passwordVal) {
-                        return Promise.reject(new Error('Enter your MT5 Password to log into account #' + parsedLogin + '.'));
-                    }
-                    loginPayload = {
-                        login: parsedLogin,
-                        password: passwordVal,
-                        server: serverVal
-                    };
-                }
-
-                var healthNotReadyHint = false;
-                return bridgeFetch('GET', bridgeUrl, '/api/health', buildHeaders(), null)
-                    .then(function (hRes) {
-                        if (!hRes.ok) {
-                            throw classifyBridgeHttpFailure('GET /api/health', hRes);
-                        }
-                        var hData = parseJsonSafe(hRes.text) || {};
-                        healthNotReadyHint = isHealthTerminalNotReady(hData);
-                        if (!loginPayload) {
-                            return null;
-                        }
-                        return bridgeFetch('POST', bridgeUrl, '/api/connect', buildHeaders(), loginPayload)
-                            .then(function (cRes) {
-                                if (cRes.status === 404 || cRes.status === 405) {
-                                    return bridgeFetch('POST', bridgeUrl, '/api/login', buildHeaders(), loginPayload);
-                                }
-                                return cRes;
-                            })
-                            .then(function (lRes) {
-                                if (lRes.status === 404 || lRes.status === 405) {
-                                    // Bridge uses already-authenticated local MT5 terminal session
-                                    return null;
-                                }
-                                if (!lRes.ok) {
-                                    throw classifyBridgeHttpFailure('POST /api/connect', lRes);
-                                }
-                                healthNotReadyHint = false;
-                                return parseJsonSafe(lRes.text) || null;
-                            });
-                    })
-                    .then(function (loginData) {
-                        return bridgeFetch('GET', bridgeUrl, '/api/account', buildHeaders(), null)
-                            .then(function (aRes) {
-                                if (!aRes.ok) {
-                                    if (loginData && (loginData.login != null || loginData.balance != null)) {
-                                        return parseAccountResponse(loginData, fallbackServerVal, options.mode);
-                                    }
-                                    if (healthNotReadyHint && aRes.status >= 500) {
-                                        throw createClassifiedBridgeError(
-                                            'MT5_NOT_READY',
-                                            'MT5 Terminal Not Ready (' + aRes.status + ')',
-                                            extractErrorDetail(aRes) || 'Start MetaTrader 5 on your host PC or enter JustMarkets credentials.'
-                                        );
-                                    }
-                                    throw classifyBridgeHttpFailure('GET /api/account', aRes);
-                                }
-                                var data = parseJsonSafe(aRes.text) || {};
-                                if (healthNotReadyHint && data.login == null && data.account == null && data.balance == null) {
-                                    throw createClassifiedBridgeError(
-                                        'MT5_NOT_READY',
-                                        'MT5 Terminal Not Ready',
-                                        'Bridge is online, but MetaTrader 5 terminal is not logged in yet.'
-                                    );
-                                }
-                                return parseAccountResponse(data, fallbackServerVal, options.mode);
-                            });
-                    });
+                    var data = parseJsonSafe(res.text);
+                    return parseAccountSummary(data, creds.terminalId, options.mode);
+                });
             },
 
             restoreSession: function (saved) {
                 return this.connect({
-                    bridgeUrl: (saved && saved.bridgeUrl) || undefined,
                     apiKey: (saved && saved.apiKey !== undefined) ? saved.apiKey : undefined,
-                    fallbackServer: saved && saved.server,
+                    terminalId: (saved && saved.terminalId !== undefined) ? saved.terminalId : undefined,
                     mode: saved && saved.mode
                 });
             },
@@ -1859,89 +1751,120 @@
                 if (pollTimer) clearInterval(pollTimer);
                 pollTimer = null;
                 apiKey = '';
-                bridgeUrl = '';
+                terminalId = DEFAULT_METARPC_TERMINAL_ID;
             },
 
-            getAvailableSymbols: function () {
-                return bridgeFetch('GET', bridgeUrl, '/api/symbols', buildHeaders(), null)
-                    .then(function (res) {
-                        if (!res.ok) {
-                            throw classifyBridgeHttpFailure('GET /api/symbols', res);
+            getAvailableSymbols: function (overrideCfg) {
+                var creds;
+                try {
+                    creds = resolveCredentials(overrideCfg);
+                } catch (e) {
+                    return Promise.reject(e);
+                }
+                return metaRpcGet('/SymbolList', creds).then(function (res) {
+                    if (!res.ok) {
+                        throw classifyMetaRpcHttpFailure('GET /SymbolList', res);
+                    }
+                    var raw = parseJsonSafe(res.text);
+                    var items = [];
+                    if (Array.isArray(raw)) {
+                        items = raw;
+                    } else if (raw && typeof raw === 'object') {
+                        if (Array.isArray(raw.symbols)) items = raw.symbols;
+                        else if (Array.isArray(raw.Symbols)) items = raw.Symbols;
+                        else if (Array.isArray(raw.data)) items = raw.data;
+                        else {
+                            items = Object.keys(raw).map(function (k) {
+                                var v = raw[k];
+                                if (v && typeof v === 'object') {
+                                    return Object.assign({ symbol: k }, v);
+                                }
+                                return k;
+                            });
                         }
-                        var data = parseJsonSafe(res.text) || [];
-                        var items = Array.isArray(data) ? data : (data.symbols || data.data || []);
-                        var mapped = items.map(function (s) {
-                            var code = typeof s === 'string' ? s : (s.name || s.symbol || s.code || '');
-                            var desc = (s && (s.description || s.displayName || s.path)) || code;
-                            var bid = Number((s && s.bid) || 0);
-                            var ask = Number((s && s.ask) || bid);
-                            var meta = inferDecimalsAndPip(code, bid);
-                            var digits = Number((s && (s.digits != null ? s.digits : s.decimals)) != null ? (s.digits != null ? s.digits : s.decimals) : meta.decimals);
-                            var point = Number((s && (s.point || s.pipSize)) || meta.pipSize);
-                            var pipSize = point > 0 ? (digits === 5 || digits === 3 ? point * 10 : point) : meta.pipSize;
-                            var spreadVal = (s && s.spread != null && bid > 0 && ask > 0)
-                                ? Number(Math.abs(ask - bid).toFixed(digits))
-                                : Number(Math.abs(ask - bid).toFixed(digits));
-                            return {
-                                code: code,
-                                displayName: desc,
-                                category: inferCategory(code, desc, s && (s.category || s.path)),
-                                canonicalKey: canonicalizeSymbol(code, desc),
-                                minLot: Number((s && (s.volume_min || s.minLot || s.volumeMin)) || 0.01),
-                                lotStep: Number((s && (s.volume_step || s.lotStep || s.volumeStep)) || 0.01),
-                                pipSize: pipSize,
-                                decimals: digits,
-                                bid: bid,
-                                ask: ask,
-                                spread: spreadVal
-                            };
-                        }).filter(function (item) { return Boolean(item.code); });
+                    }
 
-                        var priority = ['XAUUSD', 'XAGUSD', 'BTCUSD', 'ETHUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'US30', 'NAS100', 'V75'];
-                        mapped.sort(function (a, b) {
-                            var ia = priority.indexOf(a.canonicalKey);
-                            var ib = priority.indexOf(b.canonicalKey);
-                            if (ia !== -1 && ib !== -1) return ia - ib;
-                            if (ia !== -1) return -1;
-                            if (ib !== -1) return 1;
-                            return a.code.localeCompare(b.code);
-                        });
-                        return mapped;
+                    var mapped = items.map(function (s) {
+                        var isStr = typeof s === 'string';
+                        var code = isStr ? s.trim() : String(pickField(s, ['symbol', 'Symbol', 'name', 'Name', 'code']) || '').trim();
+                        if (!code) return null;
+                        var desc = isStr ? code : String(pickField(s, ['description', 'Description', 'displayName', 'path', 'Path']) || code);
+                        var bid = isStr ? 0 : Number(pickField(s, ['bid', 'Bid']) || 0);
+                        var ask = isStr ? 0 : Number(pickField(s, ['ask', 'Ask']) || bid);
+                        var meta = inferDecimalsAndPip(code, bid);
+                        var digitsRaw = isStr ? undefined : pickField(s, ['digits', 'Digits', 'decimals']);
+                        var digits = digitsRaw !== undefined ? Number(digitsRaw) : meta.decimals;
+                        var pointRaw = isStr ? undefined : pickField(s, ['point', 'Point', 'pipSize']);
+                        var point = pointRaw !== undefined ? Number(pointRaw) : meta.pipSize;
+                        var pipSize = point > 0 ? (digits === 5 || digits === 3 ? point * 10 : point) : meta.pipSize;
+                        var minLot = isStr ? 0.01 : Number(pickField(s, ['volumeMin', 'VolumeMin', 'volume_min', 'minLot', 'lotsMin']) || 0.01);
+                        var lotStep = isStr ? 0.01 : Number(pickField(s, ['volumeStep', 'VolumeStep', 'volume_step', 'lotStep', 'lotsStep']) || 0.01);
+                        return {
+                            code: code,
+                            displayName: desc,
+                            category: inferCategory(code, desc, !isStr ? pickField(s, ['category', 'path', 'Path']) : ''),
+                            canonicalKey: canonicalizeSymbol(code, desc),
+                            minLot: minLot > 0 ? minLot : 0.01,
+                            lotStep: lotStep > 0 ? lotStep : 0.01,
+                            pipSize: pipSize,
+                            decimals: digits,
+                            bid: bid,
+                            ask: ask,
+                            spread: bid > 0 && ask > 0 ? Number(Math.abs(ask - bid).toFixed(digits)) : 0
+                        };
+                    }).filter(Boolean);
+
+                    var priority = ['XAUUSD', 'XAGUSD', 'BTCUSD', 'ETHUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'US30', 'NAS100', 'V75'];
+                    mapped.sort(function (a, b) {
+                        var ia = priority.indexOf(a.canonicalKey);
+                        var ib = priority.indexOf(b.canonicalKey);
+                        if (ia !== -1 && ib !== -1) return ia - ib;
+                        if (ia !== -1) return -1;
+                        if (ib !== -1) return 1;
+                        return a.code.localeCompare(b.code);
                     });
+                    return mapped;
+                });
             },
 
             getTick: function (symbolCode, overrideCfg) {
-                var targetUrl = bridgeUrl;
-                var hdrs = buildHeaders();
-                if (overrideCfg && (overrideCfg.bridgeUrl || overrideCfg.apiKey !== undefined)) {
-                    var resolved = resolveConfigUrlAndKey(overrideCfg);
-                    targetUrl = resolved.url;
-                    hdrs = buildHeaders(resolved.key);
+                var creds;
+                try {
+                    creds = resolveCredentials(overrideCfg);
+                } catch (e) {
+                    return Promise.reject(e);
                 }
-                return bridgeFetch('GET', targetUrl, '/api/market-data/' + encodeURIComponent(symbolCode), hdrs, null)
-                    .then(function (res) {
-                        if (!res.ok) {
-                            throw classifyBridgeHttpFailure('GET /api/market-data/' + symbolCode, res);
-                        }
-                        var raw = parseJsonSafe(res.text) || {};
-                        var q = raw.tick || raw.market_data || raw.data || raw;
-                        var bid = Number(q.bid || q.last || 0);
-                        var ask = Number(q.ask || bid);
-                        var meta = inferDecimalsAndPip(symbolCode, bid);
-                        var spread = q.spread != null && Number(q.spread) > 0 && Number(q.spread) < bid
-                            ? Number(q.spread)
-                            : Number(Math.abs(ask - bid).toFixed(meta.decimals));
-                        var rawTs = q.time_msc || q.timestamp || q.time || Date.now();
-                        var ts = typeof rawTs === 'number' && rawTs < 1e12 ? rawTs * 1000 : Number(rawTs) || Date.now();
-                        return {
-                            symbol: q.symbol || symbolCode,
-                            bid: bid,
-                            ask: ask,
-                            spread: spread,
-                            decimals: meta.decimals,
-                            timestamp: ts
-                        };
-                    });
+                var path = '/GetQuote?symbol=' + encodeURIComponent(String(symbolCode || '').trim());
+                return metaRpcGet(path, creds).then(function (res) {
+                    if (!res.ok) {
+                        throw classifyMetaRpcHttpFailure('GET /GetQuote', res);
+                    }
+                    var raw = parseJsonSafe(res.text) || {};
+                    var q = raw.quote || raw.Quote || raw.data || raw;
+                    var bid = Number(pickField(q, ['bid', 'Bid', 'last', 'Last']) || 0);
+                    var ask = Number(pickField(q, ['ask', 'Ask']) || bid);
+                    var meta = inferDecimalsAndPip(symbolCode, bid);
+                    var rawSpread = pickField(q, ['spread', 'Spread']);
+                    var spread = rawSpread !== undefined && Number(rawSpread) > 0 && Number(rawSpread) < bid
+                        ? Number(rawSpread)
+                        : Number(Math.abs(ask - bid).toFixed(meta.decimals));
+                    var rawTs = pickField(q, ['time', 'Time', 'timestamp', 'Timestamp', 'time_msc']) || Date.now();
+                    var ts = Date.now();
+                    if (typeof rawTs === 'number') {
+                        ts = rawTs < 1e12 ? rawTs * 1000 : rawTs;
+                    } else if (typeof rawTs === 'string') {
+                        var parsedTs = Date.parse(rawTs);
+                        if (!isNaN(parsedTs)) ts = parsedTs;
+                    }
+                    return {
+                        symbol: String(pickField(q, ['symbol', 'Symbol']) || symbolCode),
+                        bid: bid,
+                        ask: ask,
+                        spread: spread,
+                        decimals: meta.decimals,
+                        timestamp: ts
+                    };
+                });
             },
 
             subscribeTicks: function (symbolCode, onTick) {
@@ -1957,7 +1880,7 @@
                         .catch(function () {});
                 }
                 fetchOnce();
-                pollTimer = setInterval(fetchOnce, 1200);
+                pollTimer = setInterval(fetchOnce, 1500);
                 return Promise.resolve();
             },
 
@@ -1967,157 +1890,175 @@
             },
 
             getRates: function (symbolCode, timeframe, count, overrideCfg) {
-                var tf = String(timeframe || 'M1').trim().toUpperCase();
-                var cnt = Math.max(10, Math.min(2000, Number(count || 200)));
-                var targetUrl = bridgeUrl;
-                var hdrs = buildHeaders();
-                if (overrideCfg && (overrideCfg.bridgeUrl || overrideCfg.apiKey !== undefined)) {
-                    var resolved = resolveConfigUrlAndKey(overrideCfg);
-                    targetUrl = resolved.url;
-                    hdrs = buildHeaders(resolved.key);
+                var creds;
+                try {
+                    creds = resolveCredentials(overrideCfg);
+                } catch (e) {
+                    return Promise.reject(e);
                 }
-                var qs = 'timeframe=' + encodeURIComponent(tf) + '&count=' + encodeURIComponent(String(cnt));
-                return bridgeFetch('GET', targetUrl, '/api/candles/' + encodeURIComponent(symbolCode) + '?' + qs, hdrs, null)
-                    .then(function (res) {
-                        if (!res.ok) {
-                            throw classifyBridgeHttpFailure('GET /api/candles/' + symbolCode, res);
+                var tf = String(timeframe || 'M1').trim().toUpperCase();
+                var tfMinutesMap = { M1: 1, M5: 5, M15: 15, M30: 30, H1: 60, H4: 240, D1: 1440 };
+                var tfMinutes = tfMinutesMap[tf] || 1;
+                var cnt = Math.max(24, Math.min(1000, Number(count || 200)));
+                var toDate = new Date();
+                var fromDate = new Date(toDate.getTime() - (cnt * tfMinutes * 60 * 1000 * 2));
+                var qs = 'symbol=' + encodeURIComponent(String(symbolCode || '').trim()) +
+                    '&from=' + encodeURIComponent(fromDate.toISOString()) +
+                    '&to=' + encodeURIComponent(toDate.toISOString()) +
+                    '&timeFrame=' + encodeURIComponent(String(tfMinutes));
+
+                return metaRpcGet('/PriceHistory?' + qs, creds).then(function (res) {
+                    if (!res.ok) {
+                        if (res.status === 401 || res.status === 403) {
+                            throw classifyMetaRpcHttpFailure('GET /PriceHistory', res);
                         }
-                        var data = parseJsonSafe(res.text) || [];
-                        var rawList = Array.isArray(data) ? data : (data.candles || data.rates || data.data || data.bars || []);
-                        return normalizeCandles(rawList);
-                    });
+                        return [];
+                    }
+                    var data = parseJsonSafe(res.text) || [];
+                    var rawList = Array.isArray(data)
+                        ? data
+                        : (data.bars || data.Bars || data.candles || data.Candles || data.rates || data.data || []);
+                    var normalized = normalizeMetaRpcCandles(rawList);
+                    return normalized.length > cnt ? normalized.slice(normalized.length - cnt) : normalized;
+                });
             },
 
             placeOrder: function (order) {
-                var payload = {
-                    symbol: order.symbol,
-                    action: String(order.side || 'BUY').toUpperCase(),
-                    side: String(order.side || 'BUY').toUpperCase(),
-                    volume: Number(order.lotSize || 0.01),
-                    sl: Number(order.slPrice || 0),
-                    tp: Number(order.tpPrice || 0),
-                    magic: Number(order.magic || 234000),
-                    comment: String(order.comment || 'PipTraderAI')
-                };
-                return bridgeFetch('POST', bridgeUrl, '/api/orders/open', buildHeaders(), payload)
-                    .then(function (res) {
-                        if (res.status === 404 || res.status === 405) {
-                            return bridgeFetch('POST', bridgeUrl, '/api/order', buildHeaders(), payload);
-                        }
-                        return res;
-                    })
-                    .then(function (res) {
-                        if (!res.ok) {
-                            throw classifyBridgeHttpFailure('POST /api/orders/open', res);
-                        }
-                        var raw = parseJsonSafe(res.text) || {};
-                        var data = raw.order || raw.result || raw.data || raw;
-                        var ticket = data.ticket || data.order || data.deal || data.position || String(Date.now());
-                        var fillPrice = Number(data.price || data.open_price || data.openPrice || order.referencePrice || 0);
-                        return {
-                            ticketId: String(ticket),
-                            symbol: order.symbol,
-                            side: payload.action,
-                            lotSize: payload.volume,
-                            entryPrice: fillPrice,
-                            statusMessage: 'Filled Ticket #' + ticket + ' @ ' + (fillPrice || 'MKT') + ' (MT5 Bridge)'
-                        };
-                    });
+                var creds;
+                try {
+                    creds = resolveCredentials();
+                } catch (e) {
+                    return Promise.reject(e);
+                }
+                var symbol = String(order.symbol || '').trim();
+                var sideUpper = String(order.side || 'BUY').toUpperCase();
+                var operation = sideUpper === 'SELL' ? 'Sell' : 'Buy';
+                var volume = Number(order.lotSize || 0.01);
+                var sl = Number(order.slPrice || 0);
+                var tp = Number(order.tpPrice || 0);
+
+                var qs = 'symbol=' + encodeURIComponent(symbol) +
+                    '&operation=' + encodeURIComponent(operation) +
+                    '&volume=' + encodeURIComponent(String(volume)) +
+                    '&stoploss=' + encodeURIComponent(String(sl)) +
+                    '&takeprofit=' + encodeURIComponent(String(tp));
+
+                return metaRpcGet('/OrderSend?' + qs, creds).then(function (res) {
+                    if (!res.ok) {
+                        throw classifyMetaRpcHttpFailure('GET /OrderSend', res);
+                    }
+                    var raw = parseJsonSafe(res.text) || {};
+                    var data = raw.order || raw.Order || raw.result || raw.data || raw;
+                    var ticket = pickField(data, ['ticket', 'Ticket', 'order', 'Order', 'deal', 'Deal', 'id']) || String(Date.now());
+                    var fillPrice = Number(pickField(data, ['openPrice', 'OpenPrice', 'price', 'Price', 'open_price']) || order.referencePrice || 0);
+                    return {
+                        ticketId: String(ticket),
+                        symbol: symbol,
+                        side: sideUpper,
+                        lotSize: volume,
+                        entryPrice: fillPrice,
+                        statusMessage: 'Filled Ticket #' + ticket + ' @ ' + (fillPrice || 'MKT') + ' (MetaRPC MT5)'
+                    };
+                });
             },
 
             closePosition: function (ticketId, symbolCode, partialVolume) {
-                var numericTicket = Number(ticketId);
-                var payload = {
-                    ticket: isFinite(numericTicket) && numericTicket > 0 ? numericTicket : String(ticketId)
-                };
-                if (symbolCode) payload.symbol = symbolCode;
-                if (partialVolume && Number(partialVolume) > 0) payload.volume = Number(partialVolume);
+                var creds;
+                try {
+                    creds = resolveCredentials();
+                } catch (e) {
+                    return Promise.reject(e);
+                }
+                var lotVal = Number(partialVolume || 0);
+                var qs = 'ticket=' + encodeURIComponent(String(ticketId || '').trim()) +
+                    '&lots=' + encodeURIComponent(String(lotVal > 0 ? lotVal : 0));
 
-                return bridgeFetch('POST', bridgeUrl, '/api/orders/close', buildHeaders(), payload)
-                    .then(function (res) {
-                        if (!res.ok) {
-                            throw classifyBridgeHttpFailure('POST /api/orders/close', res);
-                        }
-                        var raw = parseJsonSafe(res.text) || {};
-                        var data = raw.result || raw.data || raw;
-                        return {
-                            ticketId: String(ticketId),
-                            realizedPnl: Number(data.profit || data.realizedPnl || 0),
-                            closePrice: Number(data.price || data.close_price || data.closePrice || 0),
-                            statusMessage: 'Closed #' + ticketId + ' on MT5 Bridge'
-                        };
-                    });
+                return metaRpcGet('/OrderClose?' + qs, creds).then(function (res) {
+                    if (!res.ok) {
+                        throw classifyMetaRpcHttpFailure('GET /OrderClose', res);
+                    }
+                    var raw = parseJsonSafe(res.text) || {};
+                    var data = raw.order || raw.Order || raw.result || raw.data || raw;
+                    return {
+                        ticketId: String(ticketId),
+                        realizedPnl: Number(pickField(data, ['profit', 'Profit', 'realizedPnl']) || 0),
+                        closePrice: Number(pickField(data, ['closePrice', 'ClosePrice', 'price', 'Price', 'close_price']) || 0),
+                        statusMessage: 'Closed #' + ticketId + ' on MetaRPC MT5'
+                    };
+                });
             },
 
             modifyPosition: function (params) {
-                var numericTicket = Number(params.ticket);
-                var payload = {
-                    action: 'MODIFY',
-                    ticket: isFinite(numericTicket) && numericTicket > 0 ? numericTicket : String(params.ticket),
-                    symbol: params.symbol || '',
-                    sl: Number(params.sl || 0),
-                    tp: Number(params.tp || 0),
-                    magic: Number(params.magic || 234000),
-                    comment: String(params.comment || 'PipTraderAI')
-                };
-                return bridgeFetch('POST', bridgeUrl, '/api/orders/modify', buildHeaders(), payload)
-                    .then(function (res) {
-                        if (res.status === 404 || res.status === 405 || res.status === 422) {
-                            return bridgeFetch('POST', bridgeUrl, '/api/positions/modify', buildHeaders(), payload);
-                        }
-                        return res;
-                    })
-                    .then(function (res) {
-                        if (!res.ok) {
-                            throw classifyBridgeHttpFailure('POST /api/orders/modify', res);
-                        }
-                        var data = parseJsonSafe(res.text) || {};
-                        return {
-                            ticketId: String(params.ticket),
-                            sl: payload.sl,
-                            tp: payload.tp,
-                            data: data,
-                            statusMessage: 'Modified #' + params.ticket + ' (SL ' + payload.sl + ', TP ' + payload.tp + ')'
-                        };
-                    });
+                var creds;
+                try {
+                    creds = resolveCredentials();
+                } catch (e) {
+                    return Promise.reject(e);
+                }
+                var sl = Number(params.sl || 0);
+                var tp = Number(params.tp || 0);
+                var qs = 'ticket=' + encodeURIComponent(String(params.ticket || '').trim()) +
+                    '&stoploss=' + encodeURIComponent(String(sl)) +
+                    '&takeprofit=' + encodeURIComponent(String(tp));
+
+                return metaRpcGet('/OrderModify?' + qs, creds).then(function (res) {
+                    if (!res.ok) {
+                        throw classifyMetaRpcHttpFailure('GET /OrderModify', res);
+                    }
+                    var data = parseJsonSafe(res.text) || {};
+                    return {
+                        ticketId: String(params.ticket),
+                        sl: sl,
+                        tp: tp,
+                        data: data,
+                        statusMessage: 'Modified #' + params.ticket + ' (SL ' + sl + ', TP ' + tp + ')'
+                    };
+                });
             },
 
             getOpenPositions: function () {
-                return bridgeFetch('GET', bridgeUrl, '/api/positions', buildHeaders(), null).then(function (res) {
+                var creds;
+                try {
+                    creds = resolveCredentials();
+                } catch (e) {
+                    return Promise.resolve([]);
+                }
+                return metaRpcGet('/OpenedOrders', creds).then(function (res) {
                     if (!res.ok) return [];
                     var data = parseJsonSafe(res.text) || [];
-                    var list = Array.isArray(data) ? data : (data.positions || data.data || []);
+                    var list = Array.isArray(data)
+                        ? data
+                        : (data.orders || data.Orders || data.positions || data.Positions || data.data || []);
                     return list.map(function (p) {
-                        var rawType = p.type != null ? p.type : (p.side != null ? p.side : (p.action != null ? p.action : 'BUY'));
-                        var isSell = rawType === 1 || String(rawType).toUpperCase().indexOf('SELL') !== -1;
+                        var rawType = pickField(p, ['orderType', 'OrderType', 'type', 'Type', 'operation', 'Operation', 'side', 'Side']);
+                        var isSell = rawType === 1 || String(rawType || '').toUpperCase().indexOf('SELL') !== -1;
                         return {
-                            ticket: String(p.ticket || p.id || ''),
-                            symbol: p.symbol || '',
+                            ticket: String(pickField(p, ['ticket', 'Ticket', 'order', 'Order', 'id', 'Id']) || ''),
+                            symbol: String(pickField(p, ['symbol', 'Symbol']) || ''),
                             side: isSell ? 'SELL' : 'BUY',
-                            lot: Number(p.volume || p.lotSize || p.lots || 0.01),
-                            entry: Number(p.price_open || p.openPrice || p.entryPrice || 0),
-                            sl: Number(p.sl || 0),
-                            tp: Number(p.tp || 0),
-                            pnl: Number(p.profit || p.pnl || 0)
+                            lot: Number(pickField(p, ['lots', 'Lots', 'volume', 'Volume', 'lotSize']) || 0.01),
+                            entry: Number(pickField(p, ['openPrice', 'OpenPrice', 'priceOpen', 'price_open', 'price']) || 0),
+                            sl: Number(pickField(p, ['stopLoss', 'StopLoss', 'sl', 'SL']) || 0),
+                            tp: Number(pickField(p, ['takeProfit', 'TakeProfit', 'tp', 'TP']) || 0),
+                            pnl: Number(pickField(p, ['profit', 'Profit', 'pnl']) || 0)
                         };
                     }).filter(function (p) { return Boolean(p.ticket); });
                 });
             },
 
             getAccountBalance: function (overrideCfg) {
-                var targetUrl = bridgeUrl;
-                var hdrs = buildHeaders();
-                if (overrideCfg && (overrideCfg.bridgeUrl || overrideCfg.apiKey !== undefined)) {
-                    var resolved = resolveConfigUrlAndKey(overrideCfg);
-                    targetUrl = resolved.url;
-                    hdrs = buildHeaders(resolved.key);
+                var creds;
+                try {
+                    creds = resolveCredentials(overrideCfg);
+                } catch (e) {
+                    return Promise.reject(e);
                 }
-                return bridgeFetch('GET', targetUrl, '/api/account', hdrs, null).then(function (res) {
+                return metaRpcGet('/AccountSummary', creds).then(function (res) {
                     if (!res.ok) {
-                        throw classifyBridgeHttpFailure('GET /api/account', res);
+                        throw classifyMetaRpcHttpFailure('GET /AccountSummary', res);
                     }
-                    var data = parseJsonSafe(res.text) || {};
-                    return parseAccountResponse(data);
+                    var data = parseJsonSafe(res.text);
+                    return parseAccountSummary(data, creds.terminalId, overrideCfg && overrideCfg.mode);
                 });
             },
 
@@ -2133,7 +2074,7 @@
     }
 
     // =========================================================================
-    // UNIFIED BROKER ADAPTER FACADE (DEFAULT: mt5Bridge)
+    // UNIFIED BROKER ADAPTER FACADE (DEFAULT: metaRpc)
     // =========================================================================
     var activeProvider = null;
     var activeInfo = null;
@@ -2141,7 +2082,7 @@
     var latestQuotes = {};
 
     function defaultProviderKey() {
-        return (window.PipTraderConfig && window.PipTraderConfig.activeProvider) || 'mt5Bridge';
+        return (window.PipTraderConfig && window.PipTraderConfig.activeProvider) || 'metaRpc';
     }
 
     function selectProvider(apiType) {
@@ -2149,10 +2090,12 @@
             case 'deriv': return createDerivProvider();
             case 'capital': return createCapitalProvider();
             case 'oanda': return createOandaProvider();
+            case 'metaRpc':
+            case 'metarpc':
             case 'mt5Bridge':
             case 'mt5_bridge':
             default:
-                return createMt5BridgeProvider();
+                return createMetaRpcProvider();
         }
     }
 
@@ -2216,7 +2159,7 @@
         },
 
         getAvailableSymbols: function () {
-            if (!activeProvider) return Promise.reject(new Error('No MT5 Bridge connected.'));
+            if (!activeProvider) return Promise.reject(new Error('MetaRPC MT5 is not connected.'));
             return activeProvider.getAvailableSymbols().then(function (list) {
                 availableSymbols = list || [];
                 return availableSymbols;
@@ -2241,7 +2184,7 @@
 
         getTick: function (symbolCode) {
             if (!activeProvider || typeof activeProvider.getTick !== 'function') {
-                return Promise.reject(new Error('Live tick lookup not supported by active provider.'));
+                return Promise.reject(new Error('Live quote lookup not supported by active provider.'));
             }
             var symInfo = adapter.resolveSymbol(symbolCode);
             var exactCode = symInfo ? symInfo.code : symbolCode;
@@ -2264,19 +2207,12 @@
             return evaluateRobotSignalFromCandles(candles);
         },
 
-        getBridgeStatus: function (opts) {
-            var probe = activeProvider && typeof activeProvider.getStatus === 'function'
-                ? activeProvider
-                : createMt5BridgeProvider();
-            return probe.getStatus(opts);
-        },
-
         runBridgeDryRun: function (opts) {
             var cfg = opts || {};
-            var probe = createMt5BridgeProvider();
-            var bridgeCfg = {
-                bridgeUrl: cfg.bridgeUrl,
-                apiKey: cfg.apiKey
+            var probe = createMetaRpcProvider();
+            var rpcCfg = {
+                apiKey: cfg.apiKey,
+                terminalId: cfg.terminalId
             };
             var requestedSymbol = String(cfg.symbol || 'XAUUSD').trim();
             var timeframe = String(cfg.timeframe || 'M1').trim().toUpperCase();
@@ -2286,29 +2222,12 @@
             var resolvedSymbol = requestedSymbol;
             var tickResult = null;
 
-            return probe.checkHealth(bridgeCfg)
+            return probe.checkHealth(rpcCfg)
                 .then(function (h) {
                     healthResult = h;
-                    return probe.getAccountBalance(bridgeCfg);
-                })
-                .then(function (acc) {
-                    accountResult = acc;
-                    // Resolve broker-specific symbol (e.g. XAUUSD -> XAUUSDm) via GET /api/symbols if available
-                    var effectiveKey = String(
-                        cfg.apiKey != null
-                            ? cfg.apiKey
-                            : ((window.PipTraderConfig && typeof window.PipTraderConfig.getMt5BridgeApiKey === 'function')
-                                ? window.PipTraderConfig.getMt5BridgeApiKey()
-                                : '')
-                    ).trim();
-                    var symHeaders = probe.buildHeaders(effectiveKey);
-                    return httpRequest('GET', joinBridgeUrl(healthResult.bridgeUrl, '/api/symbols'), symHeaders, null).then(function (sRes) {
-                        if (!sRes.ok) return null;
-                        var raw = parseJsonSafe(sRes.text) || [];
-                        var list = Array.isArray(raw) ? raw : (raw.symbols || raw.data || []);
-                        var codes = list.map(function (item) {
-                            return typeof item === 'string' ? item : (item && (item.name || item.symbol || item.code));
-                        }).filter(Boolean);
+                    accountResult = h.account;
+                    return probe.getAvailableSymbols(rpcCfg).then(function (list) {
+                        var codes = (list || []).map(function (item) { return item && item.code; }).filter(Boolean);
                         if (!codes.length) return null;
                         if (codes.indexOf(requestedSymbol) !== -1) return requestedSymbol;
                         var targetCanon = canonicalizeSymbol(requestedSymbol, requestedSymbol);
@@ -2318,11 +2237,11 @@
                 })
                 .then(function (symMatch) {
                     if (symMatch) resolvedSymbol = symMatch;
-                    return probe.getTick(resolvedSymbol, bridgeCfg);
+                    return probe.getTick(resolvedSymbol, rpcCfg);
                 })
                 .then(function (tick) {
                     tickResult = tick;
-                    return probe.getRates(resolvedSymbol, timeframe, count, bridgeCfg);
+                    return probe.getRates(resolvedSymbol, timeframe, count, rpcCfg).catch(function () { return []; });
                 })
                 .then(function (candles) {
                     var evaluation = evaluateRobotSignalFromCandles(candles);
