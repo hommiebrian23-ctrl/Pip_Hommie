@@ -2,7 +2,7 @@
  * ============================================================================
  * PIPTRADER AI — METARPC MT5 REST API CONNECTION & LIVE WIRING (apiVaultManager.js)
  * ============================================================================
- * - Active provider: `metaRpc` (MetaRPC MT5 REST API @ https://mt5.mrpc.pro).
+ * - Active provider: `metaRpc` (MetaRPC MT5 REST API @ https://metarpc-proxy.hommiebrian23.workers.dev).
  * - Editable MetaRPC API Key (`APIKey`) + MetaRPC Terminal ID (`id`) saved
  *   in localStorage via the API Settings modal.
  * - Endpoints: /AccountSummary, /SymbolList, /GetQuote, /OpenedOrders,
@@ -680,7 +680,7 @@
     };
 
     // Wire the main dashboard's Connect MT5 button to MetaRPC MT5 REST API:
-    // Validates via GET https://mt5.mrpc.pro/AccountSummary using saved APIKey + Terminal ID.
+    // Validates via GET https://metarpc-proxy.hommiebrian23.workers.dev/AccountSummary using saved APIKey + Terminal ID.
     window.toggleMT5Connection = function () {
         if (adapter.isConnected()) {
             clearSavedBridgeSession();
@@ -697,7 +697,7 @@
         var mode = (accType === 'Real' || accType === 'Live') ? 'Live' : 'Demo';
 
         if (!apiKey) {
-            var missingKeyMsg = 'Enter your MetaRPC API Key in API Settings to connect to https://mt5.mrpc.pro.';
+            var missingKeyMsg = 'Enter your MetaRPC API Key in API Settings to connect to https://metarpc-proxy.hommiebrian23.workers.dev.';
             setInlineMt5Status('warn', 'MetaRPC API Key Required', missingKeyMsg, true);
             safeToast('Enter MetaRPC API Key');
             openBridgeModal();
@@ -712,7 +712,7 @@
             mode: mode
         };
 
-        safeLog('[MetaRPC] Connecting via GET https://mt5.mrpc.pro/AccountSummary (Terminal ' + terminalId.slice(0, 14) + '...)...', 'text-amber-400');
+        safeLog('[MetaRPC] Connecting via GET https://metarpc-proxy.hommiebrian23.workers.dev/AccountSummary (Terminal ' + terminalId.slice(0, 14) + '...)...', 'text-amber-400');
 
         if (connectBtn) {
             connectBtn.disabled = true;
@@ -725,7 +725,7 @@
             badge.style.borderColor = '';
             badge.style.color = '';
         }
-        setInlineMt5Status('warn', 'Connecting to MetaRPC MT5...', 'https://mt5.mrpc.pro/AccountSummary', false);
+        setInlineMt5Status('warn', 'Connecting to MetaRPC MT5...', 'https://metarpc-proxy.hommiebrian23.workers.dev/AccountSummary', false);
 
         adapter.connect(connectParams).then(function (info) {
             showMsg('', '');
@@ -881,11 +881,11 @@
 
         '    <div id="step-mt5">',
         '      <div class="row" style="margin-bottom:8px;">',
-        '        <span class="badge" style="background:rgba(255,23,68,0.16);border-color:rgba(255,59,92,0.45);color:#ff6b81;">MetaRPC MT5 • https://mt5.mrpc.pro</span>',
+        '        <span class="badge" style="background:rgba(255,23,68,0.16);border-color:rgba(255,59,92,0.45);color:#ff6b81;">MetaRPC MT5 • https://metarpc-proxy.hommiebrian23.workers.dev</span>',
         '        <span class="conn-pill" id="m-conn-state">Not Connected</span>',
         '      </div>',
         '      <div id="m-account-strip" class="acct-box"></div>',
-        '      <p class="sub" style="margin-top:0;">Connect directly to the MetaRPC MT5 REST API (https://mt5.mrpc.pro) using your APIKey and Terminal ID headers.</p>',
+        '      <p class="sub" style="margin-top:0;">Connect directly to the MetaRPC MT5 REST API (https://metarpc-proxy.hommiebrian23.workers.dev) using your APIKey and Terminal ID headers.</p>',
         '      <div class="field">',
         '        <label class="lbl" for="m-metarpc-key">MetaRPC API Key (APIKey Header)</label>',
         '        <input id="m-metarpc-key" class="inp" type="password" autocomplete="new-password" placeholder="YOUR_METARPC_API_KEY">',
@@ -1055,7 +1055,7 @@
         safeToast('MetaRPC settings saved');
     });
 
-    // Save & Connect to MetaRPC MT5 REST API (GET https://mt5.mrpc.pro/AccountSummary)
+    // Save & Connect to MetaRPC MT5 REST API (GET https://metarpc-proxy.hommiebrian23.workers.dev/AccountSummary)
     shadow.getElementById('m-connect-btn').addEventListener('click', function () {
         var btn = shadow.getElementById('m-connect-btn');
         var saved = persistBridgeInputsFromModal();
@@ -1108,9 +1108,9 @@
         showMsg('', '');
         outBox.className = 'dry-box show';
         outBox.textContent =
-            '1/3 Checking GET https://mt5.mrpc.pro/AccountSummary ...\n' +
-            '2/3 Fetching GET https://mt5.mrpc.pro/SymbolList ...\n' +
-            '3/3 Fetching GET https://mt5.mrpc.pro/GetQuote?symbol=' + activeSymbol + ' ...';
+            '1/3 Checking GET https://metarpc-proxy.hommiebrian23.workers.dev/AccountSummary ...\n' +
+            '2/3 Fetching GET https://metarpc-proxy.hommiebrian23.workers.dev/SymbolList ...\n' +
+            '3/3 Fetching GET https://metarpc-proxy.hommiebrian23.workers.dev/GetQuote?symbol=' + activeSymbol + ' ...';
 
         adapter.runBridgeDryRun({
             apiKey: saved.apiKey,
@@ -1136,7 +1136,7 @@
             var emaSlowVal = ev.emaSlow != null ? ev.emaSlow.toFixed(dec) : '-';
 
             var summaryLines = [
-                'HEALTH  : 200 OK (' + res.health.latencyMs + 'ms) @ https://mt5.mrpc.pro/AccountSummary',
+                'HEALTH  : 200 OK (' + res.health.latencyMs + 'ms) @ https://metarpc-proxy.hommiebrian23.workers.dev/AccountSummary',
                 'ACCOUNT : #' + (acc.login || acc.accountId || 'MT5') + ' (' + (acc.server || 'MetaRPC') + ') | Bal ' + Number(acc.balance || 0).toFixed(2) + ' | Eq ' + Number(acc.equity || acc.balance || 0).toFixed(2),
                 'QUOTE   : ' + sym + ' | Bid ' + Number(tick.bid || 0).toFixed(dec) + ' | Ask ' + Number(tick.ask || 0).toFixed(dec) + ' | Spd ' + Number(tick.spread || 0).toFixed(dec),
                 'CANDLES : ' + res.candlesCount + ' ' + res.timeframe + ' bars | EMA8 ' + emaFastVal + ' | EMA21 ' + emaSlowVal + ' | RSI14 ' + (ev.rsi14 != null ? ev.rsi14.toFixed(1) : '-'),

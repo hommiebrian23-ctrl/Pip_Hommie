@@ -7,7 +7,7 @@
  *   - Deriv WebSocket API (API Token + App ID)
  *   - Capital.com Demo / Live REST API (API Key + Identifier + Password)
  *   - OANDA v20 Practice / Live REST API (Access Token + Account ID)
- *   - MetaRPC MT5 REST API (https://mt5.mrpc.pro with APIKey & Terminal id headers)
+ *   - MetaRPC MT5 REST API (https://metarpc-proxy.hommiebrian23.workers.dev with APIKey & Terminal id headers)
  *
  * Exposes `window.PipTraderBrokerAdapter` with:
  *   connect, disconnect, isConnected, getConnectionInfo,
@@ -1380,10 +1380,10 @@
 
     // =========================================================================
     // PROVIDER 4: METARPC MT5 REST API (PRIMARY ACTIVE PROVIDER)
-    // Base URL: https://mt5.mrpc.pro
+    // Base URL: https://metarpc-proxy.hommiebrian23.workers.dev
     // Required Headers on EVERY request: APIKey, id, Accept: application/json
     // =========================================================================
-    var METARPC_BASE_URL = 'https://mt5.mrpc.pro';
+    var METARPC_BASE_URL = 'https://metarpc-proxy.hommiebrian23.workers.dev';
     var DEFAULT_METARPC_TERMINAL_ID = 'mt5_live_c138d2813e346e8c410cf3e1d354226a';
 
     function joinMetaRpcUrl(path) {

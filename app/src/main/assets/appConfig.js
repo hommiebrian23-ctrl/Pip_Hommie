@@ -3,7 +3,7 @@
  * PIPTRADER AI — CENTRAL CONFIGURATION (appConfig.js)
  * ============================================================================
  * Active trading data & execution provider: MetaRPC MT5 REST API (`metaRpc`).
- * Base URL: https://mt5.mrpc.pro
+ * Base URL: https://metarpc-proxy.hommiebrian23.workers.dev
  * Required headers on every request: `APIKey`, `id` (Terminal ID), `Accept`.
  * ============================================================================
  */
@@ -12,7 +12,7 @@
 
     var BRAND_NAME = 'PipTraderAI';
     var ACTIVE_PROVIDER = 'metaRpc';
-    var METARPC_BASE_URL = 'https://mt5.mrpc.pro';
+    var METARPC_BASE_URL = 'https://metarpc-proxy.hommiebrian23.workers.dev';
     var DEFAULT_METARPC_TERMINAL_ID = 'mt5_live_c138d2813e346e8c410cf3e1d354226a';
 
     var STORAGE_METARPC_API_KEY = 'piptrader_metarpc_api_key';
