@@ -2,12 +2,13 @@
  * ============================================================================
  * PIPTRADER AI — MT5 BRIDGE CONNECTION & LIVE ROBOT WIRING (apiVaultManager.js)
  * ============================================================================
- * - Active provider: `mt5Bridge` (self-hosted FastAPI MetaTrader 5 Bridge).
- * - Editable MT5 Bridge URL (default http://127.0.0.1:8000; supports LAN IPs
- *   and Cloudflare/ngrok tunnels) + optional X-API-Key header in Settings UI.
- * - "Test Bridge & Robot Engine" dry-run button: verifies GET /health, fetches
- *   one live tick (GET /tick/{symbol}), and logs the robot's current signal
- *   evaluation (BUY / SELL / WAIT) without placing any live trade.
+ * - Active provider: `mt5Bridge` (self-hosted FastAPI MetaTrader 5 Bridge /
+ *   HOMMIE_LOCAL_TRADING_API via Cloudflare Tunnel).
+ * - Editable MT5 Bridge URL (default https://realtors-gary-renew-lens.trycloudflare.com)
+ *   + HOMMIE_API_KEY (`X-API-Key` & `Authorization: Bearer`) saved in localStorage.
+ * - "Test Bridge & Robot Engine" dry-run button: verifies GET /api/health,
+ *   GET /api/account, GET /api/market-data/{symbol}, and logs the robot's
+ *   signal evaluation (BUY / SELL / WAIT) without placing any live trade.
  * - Preserves the existing dashboard UI, themes, navigation, backtest tab,
  *   and single trading robot toggle untouched.
  * ============================================================================
@@ -243,6 +244,89 @@
         }).catch(function () {});
     }
 
+    function ensureInlineMt5StatusBanner() {
+        var existing = document.getElementById('mt5-inline-status');
+        if (existing) return existing;
+        var connectBtn = document.getElementById('mt5-connect-btn');
+        if (!connectBtn) return null;
+        var card = connectBtn.closest('.card');
+        if (!card) return null;
+
+        var box = document.createElement('div');
+        box.id = 'mt5-inline-status';
+        box.style.cssText = [
+            'display:none', 'margin-top:10px', 'padding:9px 11px', 'border-radius:12px',
+            'font-size:11px', 'line-height:1.45', 'word-break:break-word'
+        ].join(';');
+        card.appendChild(box);
+        return box;
+    }
+
+    function setInlineMt5Status(kind, title, detail, showSettingsLink) {
+        var box = ensureInlineMt5StatusBanner();
+        if (!box) return;
+        if (!kind) {
+            box.style.display = 'none';
+            box.innerHTML = '';
+            return;
+        }
+
+        var isOk = kind === 'ok';
+        var isWarn = kind === 'warn';
+        box.style.display = 'block';
+        box.style.background = isOk
+            ? 'rgba(34,197,94,0.12)'
+            : (isWarn ? 'rgba(245,158,11,0.14)' : 'rgba(255,23,68,0.14)');
+        box.style.border = isOk
+            ? '1px solid rgba(34,197,94,0.38)'
+            : (isWarn ? '1px solid rgba(245,158,11,0.42)' : '1px solid rgba(255,59,92,0.45)');
+        box.style.color = isOk ? '#4ade80' : (isWarn ? '#fbbf24' : '#ff7a92');
+
+        box.innerHTML = '';
+        var topRow = document.createElement('div');
+        topRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;';
+
+        var titleEl = document.createElement('strong');
+        titleEl.style.fontWeight = '800';
+        titleEl.textContent = title || '';
+        topRow.appendChild(titleEl);
+
+        if (showSettingsLink) {
+            var linkBtn = document.createElement('button');
+            linkBtn.type = 'button';
+            linkBtn.textContent = 'Bridge Settings';
+            linkBtn.style.cssText = 'padding:4px 9px;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit;font-size:10px;font-weight:800;cursor:pointer;';
+            linkBtn.addEventListener('click', openBridgeModal);
+            topRow.appendChild(linkBtn);
+        }
+        box.appendChild(topRow);
+
+        if (detail) {
+            var detailEl = document.createElement('div');
+            detailEl.style.cssText = 'margin-top:3px;opacity:0.92;font-size:10.5px;';
+            detailEl.textContent = detail;
+            box.appendChild(detailEl);
+        }
+    }
+
+    function setCardErrorBadge(err) {
+        var badge = document.getElementById('mt5-conn-badge');
+        var code = err && err.bridgeErrorCode;
+        var pillText = 'ERROR';
+        if (code === 'BRIDGE_UNREACHABLE') pillText = 'UNREACHABLE';
+        else if (code === 'INVALID_API_KEY') pillText = 'INVALID KEY';
+        else if (code === 'MT5_NOT_READY') pillText = 'MT5 NOT READY';
+
+        if (badge) {
+            badge.textContent = pillText;
+            badge.className = 'pill';
+            badge.style.background = code === 'MT5_NOT_READY' ? 'rgba(245,158,11,0.18)' : 'rgba(255,23,68,0.18)';
+            badge.style.borderColor = code === 'MT5_NOT_READY' ? 'rgba(245,158,11,0.45)' : 'rgba(255,59,92,0.5)';
+            badge.style.color = code === 'MT5_NOT_READY' ? '#fbbf24' : '#ff7a92';
+        }
+        return pillText;
+    }
+
     function syncHeaderForLiveApi(info) {
         var topDot = document.getElementById('top-bridge-dot');
         var topLabel = document.getElementById('top-bridge-label');
@@ -275,6 +359,13 @@
                 connectBtn.className = 'stop-cta';
                 connectBtn.textContent = 'Disconnect MT5 Bridge';
             }
+            setInlineMt5Status(
+                'ok',
+                'Connected • ' + info.server + ' #' + (info.login || info.accountId) + ' (' + info.mode + ')',
+                'Balance: ' + Number(info.balance || 0).toFixed(2) + ' ' + (info.currency || 'USD') +
+                ' | Equity: ' + Number(info.equity || info.balance || 0).toFixed(2) + ' ' + (info.currency || 'USD'),
+                false
+            );
         } else {
             if (topDot) {
                 topDot.className = 'dot dot-amber';
@@ -299,6 +390,7 @@
                 connectBtn.className = 'luminous-cta';
                 connectBtn.textContent = 'Connect MT5';
             }
+            setInlineMt5Status('', '', '', false);
         }
     }
 
@@ -603,6 +695,8 @@
         var loginEl = document.getElementById('mt5-login-id');
         var passEl = document.getElementById('mt5-password');
         var accTypeEl = document.getElementById('mt5-acc-type');
+        var connectBtn = document.getElementById('mt5-connect-btn');
+        var badge = document.getElementById('mt5-conn-badge');
 
         var server = (serverEl && serverEl.value || '').trim();
         var loginRaw = (loginEl && loginEl.value || '').trim();
@@ -622,18 +716,21 @@
             var loginInt = parseInt(loginRaw, 10);
             if (!loginRaw || !isFinite(loginInt) || String(loginInt) !== loginRaw) {
                 var loginErr = 'Enter a valid integer MT5 Login ID (or leave all credential fields blank to use the active MT5 terminal session).';
+                setInlineMt5Status('warn', 'Invalid MT5 Login ID', loginErr, false);
                 safeToast(loginErr);
                 safeLog('[MT5 Bridge] ' + loginErr, 'text-luminous');
                 return;
             }
             if (!server) {
-                var srvErr = 'Enter your MT5 Broker Server Name (e.g. JustMarkets-Demo or Deriv-Demo).';
+                var srvErr = 'Enter your MT5 Broker Server Name (e.g. JustMarkets-Demo).';
+                setInlineMt5Status('warn', 'Missing MT5 Server', srvErr, false);
                 safeToast(srvErr);
                 safeLog('[MT5 Bridge] ' + srvErr, 'text-luminous');
                 return;
             }
             if (!password) {
                 var pwErr = 'Enter your MT5 Password to authenticate account #' + loginInt + '.';
+                setInlineMt5Status('warn', 'Missing MT5 Password', pwErr, false);
                 safeToast(pwErr);
                 safeLog('[MT5 Bridge] ' + pwErr, 'text-luminous');
                 return;
@@ -646,6 +743,19 @@
             safeLog('[MT5 Bridge] Connecting to active MT5 terminal session via ' + bridgeUrl + '...', 'text-amber-400');
         }
 
+        if (connectBtn) {
+            connectBtn.disabled = true;
+            connectBtn.textContent = 'Connecting...';
+        }
+        if (badge) {
+            badge.textContent = 'CONNECTING...';
+            badge.className = 'pill pill-amber';
+            badge.style.background = '';
+            badge.style.borderColor = '';
+            badge.style.color = '';
+        }
+        setInlineMt5Status('warn', 'Connecting to MT5 Bridge...', bridgeUrl, false);
+
         adapter.connect(connectParams).then(function (info) {
             showMsg('', '');
             saveLastBridgeMeta(info.bridgeUrl, info.server, info.login || info.accountId, info.mode, true);
@@ -653,10 +763,33 @@
             refreshModalView();
         }).catch(function (err) {
             var errMsg = (err && err.message) ? err.message : String(err || 'Connection failed');
+            var errCode = err && err.bridgeErrorCode;
+            var errTitle = (err && err.bridgeErrorLabel) || 'Connection Failed';
+            var needsSettings = errCode === 'BRIDGE_UNREACHABLE' || errCode === 'INVALID_API_KEY';
+
+            setCardErrorBadge(err);
+            setInlineMt5Status(
+                errCode === 'MT5_NOT_READY' ? 'warn' : 'err',
+                errTitle,
+                errMsg,
+                true
+            );
             safeLog('[MT5 Bridge ERROR] ' + errMsg, 'text-luminous');
-            safeToast(errMsg);
-            openBridgeModal();
-            showMsg(errMsg, 'err');
+            safeToast(errTitle);
+            setModalConnBadge(false, errTitle);
+            if (needsSettings) {
+                openBridgeModal();
+                setModalConnBadge(false, errTitle);
+                showMsg(errMsg, 'err');
+            }
+        }).finally(function () {
+            if (connectBtn) {
+                connectBtn.disabled = false;
+                if (!adapter.isConnected()) {
+                    connectBtn.className = 'luminous-cta';
+                    connectBtn.textContent = 'Connect MT5';
+                }
+            }
         });
     };
 
@@ -666,6 +799,7 @@
             onBrokerDisconnected();
         }
         clearSavedBridgeSession();
+        setInlineMt5Status('', '', '', false);
         if (typeof prevClearFn === 'function') {
             prevClearFn();
         }
@@ -780,17 +914,21 @@
         '        <span class="conn-pill" id="m-conn-state">Not Connected</span>',
         '      </div>',
         '      <div id="m-account-strip" class="acct-box"></div>',
-        '      <p class="sub" style="margin-top:0;">Connect to your self-hosted FastAPI MetaTrader 5 Bridge (/api/*) for live ticks, OHLCV candles, broker symbols, and order execution.</p>',
+        '      <p class="sub" style="margin-top:0;">Connect to your self-hosted FastAPI bridge (HOMMIE_LOCAL_TRADING_API) over Cloudflare Tunnel for live JustMarkets quotes, account balance/equity, and order execution.</p>',
         '      <div class="field">',
-        '        <label class="lbl" for="m-bridge-url">MT5 Bridge URL</label>',
-        '        <input id="m-bridge-url" class="inp" type="url" inputmode="url" placeholder="http://127.0.0.1:8000">',
-        '        <div class="hint">Local PC: http://127.0.0.1:8000 • Mobile: LAN IP (http://192.168.x.x:8000) or Cloudflare/ngrok tunnel URL</div>',
+        '        <label class="lbl" for="m-bridge-url">MT5 Bridge URL (Cloudflare Tunnel)</label>',
+        '        <input id="m-bridge-url" class="inp" type="url" inputmode="url" placeholder="https://realtors-gary-renew-lens.trycloudflare.com">',
+        '        <div class="hint">Paste any new trycloudflare.com URL anytime without rebuilding the APK. Trailing slashes are removed automatically.</div>',
         '      </div>',
         '      <div class="field">',
-        '        <label class="lbl" for="m-bridge-key">X-API-Key Header (Optional)</label>',
-        '        <input id="m-bridge-key" class="inp" type="password" autocomplete="new-password" placeholder="Leave blank if bridge auth is disabled">',
+        '        <label class="lbl" for="m-bridge-key">HOMMIE_API_KEY (X-API-Key &amp; Bearer Header)</label>',
+        '        <input id="m-bridge-key" class="inp" type="password" autocomplete="new-password" placeholder="Enter HOMMIE_API_KEY">',
+        '        <div class="hint" id="m-key-status">Checking API key status...</div>',
         '      </div>',
-        '      <button type="button" id="m-connect-btn" class="cta">Connect MT5 Bridge</button>',
+        '      <div class="row" style="gap:8px; margin-bottom:10px;">',
+        '        <button type="button" id="m-save-btn" class="btn-slate" style="margin-top:0; flex:1; min-height:46px;">Save Settings</button>',
+        '        <button type="button" id="m-connect-btn" class="cta" style="flex:1.4; min-height:46px;">Connect MT5 Bridge</button>',
+        '      </div>',
         '      <button type="button" id="m-dry-run-btn" class="test-cta">Test Bridge &amp; Robot Engine</button>',
         '      <div id="m-dry-run-output" class="dry-box"></div>',
         '      <button type="button" id="m-disconnect-btn" class="btn-slate">Disconnect</button>',
@@ -863,11 +1001,38 @@
         } catch (_) {}
     }
 
+    function updateKeyStatusHint() {
+        var hintEl = shadow.getElementById('m-key-status');
+        if (!hintEl) return;
+        var keyVal = cfg.getMt5BridgeApiKey();
+        var src = typeof cfg.getMt5BridgeApiKeySource === 'function' ? cfg.getMt5BridgeApiKeySource() : (keyVal ? 'localStorage' : 'none');
+        if (keyVal) {
+            var srcLabel = src === 'localStorage' ? 'saved in localStorage' : 'loaded from app config';
+            hintEl.textContent = 'Sent cleanly in X-API-Key & Authorization Bearer headers (' + srcLabel + ').';
+            hintEl.style.color = '#4ade80';
+        } else {
+            hintEl.textContent = 'No API key set. Paste your HOMMIE_API_KEY above if FastAPI auth is enabled.';
+            hintEl.style.color = '#94a3b8';
+        }
+    }
+
     function hydrateBridgeInputs() {
         var urlInput = shadow.getElementById('m-bridge-url');
         var keyInput = shadow.getElementById('m-bridge-key');
         if (urlInput) urlInput.value = cfg.getMt5BridgeUrl();
         if (keyInput) keyInput.value = cfg.getMt5BridgeApiKey();
+        updateKeyStatusHint();
+    }
+
+    function persistBridgeInputsFromModal() {
+        var urlInput = shadow.getElementById('m-bridge-url');
+        var keyInput = shadow.getElementById('m-bridge-key');
+        var sanitizedUrl = cfg.setMt5BridgeUrl(urlInput ? urlInput.value : '');
+        var trimmedKey = cfg.setMt5BridgeApiKey(keyInput ? keyInput.value : '');
+        if (urlInput) urlInput.value = sanitizedUrl;
+        if (keyInput) keyInput.value = trimmedKey;
+        updateKeyStatusHint();
+        return { bridgeUrl: sanitizedUrl, apiKey: trimmedKey };
     }
 
     function refreshModalView() {
@@ -909,14 +1074,27 @@
         if (e.target === shadow.getElementById('m-backdrop')) closeBridgeModal();
     });
 
-    // Save & Connect to FastAPI MT5 Bridge (GET /api/health + GET /api/account)
+    // Save Bridge URL & HOMMIE_API_KEY to localStorage immediately without rebuilding APK
+    shadow.getElementById('m-save-btn').addEventListener('click', function () {
+        var saved = persistBridgeInputsFromModal();
+        showMsg(
+            'Saved to localStorage — Bridge URL: ' + saved.bridgeUrl +
+            (saved.apiKey ? ' • HOMMIE_API_KEY configured.' : ' • No API key set.'),
+            'ok'
+        );
+        safeLog('[MT5 Bridge] Settings saved: ' + saved.bridgeUrl, 'text-buy');
+        safeToast('MT5 Bridge settings saved');
+    });
+
+    // Save & Connect to FastAPI MT5 Bridge (GET /api/health + optional POST /api/connect + GET /api/account)
     shadow.getElementById('m-connect-btn').addEventListener('click', function () {
         var btn = shadow.getElementById('m-connect-btn');
-        var bridgeUrl = cfg.setMt5BridgeUrl(shadow.getElementById('m-bridge-url').value);
-        var apiKey = cfg.setMt5BridgeApiKey(shadow.getElementById('m-bridge-key').value);
+        var saved = persistBridgeInputsFromModal();
+        var bridgeUrl = saved.bridgeUrl;
+        var apiKey = saved.apiKey;
 
         btn.disabled = true;
-        btn.textContent = 'Connecting MT5 Bridge...';
+        btn.textContent = 'Connecting...';
         showMsg('', '');
 
         adapter.connect({
@@ -936,7 +1114,9 @@
             );
         }).catch(function (err) {
             var errMsg = (err && err.message) ? err.message : String(err || 'Bridge connection failed');
-            setModalConnBadge(false, 'Not Connected');
+            var errTitle = (err && err.bridgeErrorLabel) || 'Not Connected';
+            setModalConnBadge(false, errTitle);
+            setCardErrorBadge(err);
             showMsg(errMsg, 'err');
             safeLog('[MT5 Bridge ERROR] ' + errMsg, 'text-luminous');
         }).finally(function () {
@@ -950,8 +1130,9 @@
     shadow.getElementById('m-dry-run-btn').addEventListener('click', function () {
         var btn = shadow.getElementById('m-dry-run-btn');
         var outBox = shadow.getElementById('m-dry-run-output');
-        var bridgeUrl = cfg.setMt5BridgeUrl(shadow.getElementById('m-bridge-url').value);
-        var apiKey = cfg.setMt5BridgeApiKey(shadow.getElementById('m-bridge-key').value);
+        var saved = persistBridgeInputsFromModal();
+        var bridgeUrl = saved.bridgeUrl;
+        var apiKey = saved.apiKey;
         var pairEl = document.getElementById('ea-pair');
         var activeSymbol = (pairEl && pairEl.value) || 'XAUUSD';
         var autoTradeOn = typeof eaRunning !== 'undefined' && Boolean(eaRunning);
@@ -986,12 +1167,14 @@
             var symInfo = adapter.resolveSymbol(sym);
             var dec = (symInfo && symInfo.decimals) || (tick.bid > 100 ? 2 : 5);
             var sigClass = ev.signal === 'BUY' ? 'sig-buy' : (ev.signal === 'SELL' ? 'sig-sell' : 'sig-wait');
+            var emaFastVal = ev.emaFast != null ? ev.emaFast.toFixed(dec) : '-';
+            var emaSlowVal = ev.emaSlow != null ? ev.emaSlow.toFixed(dec) : '-';
 
             var summaryLines = [
                 'HEALTH  : 200 OK (' + res.health.latencyMs + 'ms) @ ' + res.health.bridgeUrl + '/api/health',
                 'ACCOUNT : #' + (acc.login || acc.accountId || 'MT5') + ' (' + (acc.server || 'MT5') + ') | Bal ' + Number(acc.balance || 0).toFixed(2) + ' | Eq ' + Number(acc.equity || acc.balance || 0).toFixed(2),
                 'TICK    : ' + sym + ' | Bid ' + Number(tick.bid || 0).toFixed(dec) + ' | Ask ' + Number(tick.ask || 0).toFixed(dec) + ' | Spd ' + Number(tick.spread || 0).toFixed(dec),
-                'CANDLES : ' + res.candlesCount + ' ' + res.timeframe + ' bars | EMA8 ' + (ev.ema8 != null ? ev.ema8.toFixed(dec) : '-') + ' | EMA21 ' + (ev.ema21 != null ? ev.ema21.toFixed(dec) : '-') + ' | RSI14 ' + (ev.rsi14 != null ? ev.rsi14.toFixed(1) : '-'),
+                'CANDLES : ' + res.candlesCount + ' ' + res.timeframe + ' bars | EMA8 ' + emaFastVal + ' | EMA21 ' + emaSlowVal + ' | RSI14 ' + (ev.rsi14 != null ? ev.rsi14.toFixed(1) : '-'),
                 'ROBOT   : ' + ev.signal + ' — ' + ev.reason,
                 'MODE    : DRY-RUN (No order placed • Auto-Trade is ' + (autoTradeOn ? 'ON' : 'OFF') + ')'
             ];
@@ -1016,8 +1199,9 @@
             );
         }).catch(function (err) {
             var errMsg = (err && err.message) ? err.message : String(err || 'Dry-run failed');
+            var errTitle = (err && err.bridgeErrorLabel) || 'Not Connected';
             outBox.textContent = 'DRY-RUN FAILED:\n' + errMsg;
-            if (!adapter.isConnected()) setModalConnBadge(false, 'Not Connected');
+            if (!adapter.isConnected()) setModalConnBadge(false, errTitle);
             showMsg(errMsg, 'err');
             safeLog('[DRY-RUN ERROR] ' + errMsg, 'text-luminous');
         }).finally(function () {

@@ -1382,15 +1382,25 @@
     // =========================================================================
     // PROVIDER 4: SELF-HOSTED FASTAPI MT5 BRIDGE (PRIMARY ACTIVE PROVIDER)
     // =========================================================================
+    var DEFAULT_CLOUDFLARE_BRIDGE_URL = 'https://realtors-gary-renew-lens.trycloudflare.com';
+
     function validateBridgeUrl(rawUrl) {
+        var appCfg = window.PipTraderConfig;
         var trimmed = String(rawUrl || '').trim();
         if (!trimmed) {
-            trimmed = (window.PipTraderConfig && typeof window.PipTraderConfig.getMt5BridgeUrl === 'function')
-                ? window.PipTraderConfig.getMt5BridgeUrl()
-                : 'http://127.0.0.1:8000';
+            trimmed = (appCfg && typeof appCfg.getMt5BridgeUrl === 'function')
+                ? appCfg.getMt5BridgeUrl()
+                : DEFAULT_CLOUDFLARE_BRIDGE_URL;
         }
-        if (!/^https?:\/\//i.test(trimmed)) {
-            trimmed = 'http://' + trimmed;
+        if (appCfg && typeof appCfg.sanitizeBridgeUrl === 'function') {
+            trimmed = appCfg.sanitizeBridgeUrl(trimmed);
+        } else {
+            trimmed = trimmed.replace(/[?#].*$/, '').trim().replace(/\/docs\/?$/i, '').replace(/\/+$/, '');
+            if (!/^https?:\/\//i.test(trimmed)) {
+                var isLocal = /^(127\.0\.0\.1|localhost|192\.168\.|10\.)/i.test(trimmed);
+                trimmed = (isLocal ? 'http://' : 'https://') + trimmed;
+            }
+            trimmed = trimmed.replace(/\/+$/, '');
         }
         var parsed;
         try {
@@ -1404,12 +1414,124 @@
         return trimmed.replace(/\/+$/, '');
     }
 
-    function formatBridgeHttpError(res) {
+    function joinBridgeUrl(baseUrl, path) {
+        var cleanBase = String(baseUrl || '').trim().replace(/\/+$/, '');
+        var cleanPath = '/' + String(path || '').trim().replace(/^\/+/, '');
+        return cleanBase + cleanPath;
+    }
+
+    function extractErrorDetail(res) {
         var rawText = String((res && res.text) || '').trim();
-        if (rawText) {
-            return 'HTTP ' + res.status + ': ' + rawText;
+        if (!rawText) return '';
+        var parsed = parseJsonSafe(rawText);
+        if (parsed && typeof parsed === 'object') {
+            var detail = parsed.detail || parsed.error || parsed.message || parsed.reason;
+            if (typeof detail === 'string' && detail.trim()) return detail.trim();
+            if (detail != null) {
+                try { return JSON.stringify(detail); } catch (_) {}
+            }
+        }
+        // Avoid dumping giant HTML error pages from Cloudflare
+        if (/^<!doctype html|^<html/i.test(rawText)) {
+            var titleMatch = rawText.match(/<title[^>]*>([^<]+)<\/title>/i);
+            return titleMatch ? titleMatch[1].trim() : 'HTML error page returned by tunnel/proxy';
+        }
+        return rawText.length > 260 ? rawText.slice(0, 260) + '...' : rawText;
+    }
+
+    function formatBridgeHttpError(res) {
+        var detail = extractErrorDetail(res);
+        if (detail) {
+            return 'HTTP ' + res.status + ': ' + detail;
         }
         return 'HTTP ' + res.status + ' (empty response)';
+    }
+
+    function createClassifiedBridgeError(code, label, detail) {
+        var msg = detail ? (label + ' — ' + detail) : label;
+        var err = new Error(msg);
+        err.bridgeErrorCode = code;
+        err.bridgeErrorLabel = label;
+        return err;
+    }
+
+    function classifyBridgeHttpFailure(endpointLabel, res) {
+        var status = Number((res && res.status) || 0);
+        var detail = extractErrorDetail(res);
+        var lower = detail.toLowerCase();
+
+        if (status === 401 || status === 403) {
+            return createClassifiedBridgeError(
+                'INVALID_API_KEY',
+                'Invalid API Key (' + status + ')',
+                detail || 'Check HOMMIE_API_KEY in MT5 Bridge Settings.'
+            );
+        }
+        if (status === 503) {
+            if (lower.indexOf('api key') !== -1 || lower.indexOf('api_key') !== -1 || lower.indexOf('unauthorized') !== -1 || lower.indexOf('auth') !== -1 || lower.indexOf('secret') !== -1) {
+                return createClassifiedBridgeError(
+                    'INVALID_API_KEY',
+                    'Invalid API Key (503)',
+                    detail || 'Bridge API key configuration mismatch on server.'
+                );
+            }
+            if (lower.indexOf('tunnel') !== -1 || lower.indexOf('cloudflare') !== -1 || lower.indexOf('origin') !== -1) {
+                return createClassifiedBridgeError(
+                    'BRIDGE_UNREACHABLE',
+                    'Bridge Unreachable (503)',
+                    detail || 'Cloudflare Tunnel cannot reach local FastAPI server.'
+                );
+            }
+            return createClassifiedBridgeError(
+                'MT5_NOT_READY',
+                'MT5 Terminal Not Ready (503)',
+                detail || 'Start MetaTrader 5 on the host PC or provide valid MT5 login credentials.'
+            );
+        }
+        if (status === 502 || status === 504 || status === 520 || status === 521 || status === 522 || status === 523 || status === 524 || status === 530) {
+            return createClassifiedBridgeError(
+                'BRIDGE_UNREACHABLE',
+                'Bridge Unreachable (' + status + ')',
+                detail || 'Cloudflare Tunnel is offline or FastAPI bridge is not running.'
+            );
+        }
+        if (lower.indexOf('not initialized') !== -1 || lower.indexOf('not ready') !== -1 || lower.indexOf('terminal') !== -1 && lower.indexOf('connect') !== -1) {
+            return createClassifiedBridgeError(
+                'MT5_NOT_READY',
+                'MT5 Terminal Not Ready (' + status + ')',
+                detail
+            );
+        }
+        return createClassifiedBridgeError(
+            'BRIDGE_ERROR',
+            endpointLabel + ' failed (' + formatBridgeHttpError(res) + ')',
+            ''
+        );
+    }
+
+    function classifyBridgeNetworkFailure(err, targetUrl) {
+        if (err && err.bridgeErrorCode) return err;
+        var raw = (err && err.message) ? String(err.message) : String(err || 'Network error');
+        var lower = raw.toLowerCase();
+        var isNet = lower.indexOf('failed to fetch') !== -1 ||
+            lower.indexOf('network') !== -1 ||
+            lower.indexOf('resolve host') !== -1 ||
+            lower.indexOf('connection refused') !== -1 ||
+            lower.indexOf('failed to connect') !== -1 ||
+            lower.indexOf('timed out') !== -1 ||
+            lower.indexOf('timeout') !== -1 ||
+            lower.indexOf('ssl') !== -1 ||
+            lower.indexOf('cors') !== -1 ||
+            lower.indexOf('load failed') !== -1 ||
+            lower.indexOf('err_name_not_resolved') !== -1;
+        if (isNet) {
+            return createClassifiedBridgeError(
+                'BRIDGE_UNREACHABLE',
+                'Bridge Unreachable',
+                'Could not reach ' + (targetUrl || 'MT5 Bridge') + ' (' + raw + '). Check your Cloudflare Tunnel URL in MT5 Bridge Settings.'
+            );
+        }
+        return err instanceof Error ? err : new Error(raw);
     }
 
     function computeEmaSeries(values, period) {
@@ -1510,7 +1632,7 @@
         var pollTimer = null;
 
         function buildHeaders(overrideKey) {
-            var key = overrideKey !== undefined ? String(overrideKey || '').trim() : apiKey;
+            var key = overrideKey !== undefined ? String(overrideKey || '').trim() : String(apiKey || '').trim();
             var h = {
                 'Content-Type': 'application/json',
                 'Accept': 'application/json',
@@ -1518,6 +1640,7 @@
             };
             if (key) {
                 h['X-API-Key'] = key;
+                h['Authorization'] = 'Bearer ' + key;
             }
             return h;
         }
@@ -1526,7 +1649,7 @@
             var appCfg = window.PipTraderConfig;
             var rawUrl = (cfg && cfg.bridgeUrl) ||
                 (appCfg && typeof appCfg.getMt5BridgeUrl === 'function' && appCfg.getMt5BridgeUrl()) ||
-                'http://127.0.0.1:8000';
+                DEFAULT_CLOUDFLARE_BRIDGE_URL;
             var rawKey = (cfg && cfg.apiKey !== undefined)
                 ? cfg.apiKey
                 : ((cfg && cfg.middlewareApiKey !== undefined)
@@ -1536,6 +1659,13 @@
                 url: validateBridgeUrl(rawUrl),
                 key: String(rawKey || '').trim()
             };
+        }
+
+        function bridgeFetch(method, targetBaseUrl, path, headers, bodyObj) {
+            var fullUrl = joinBridgeUrl(targetBaseUrl, path);
+            return httpRequest(method, fullUrl, headers, bodyObj).catch(function (err) {
+                throw classifyBridgeNetworkFailure(err, targetBaseUrl);
+            });
         }
 
         function parseAccountResponse(data, fallbackServer, fallbackMode) {
@@ -1564,7 +1694,18 @@
             };
         }
 
+        function isHealthTerminalNotReady(healthData) {
+            if (!healthData || typeof healthData !== 'object') return false;
+            if (healthData.mt5_connected === false || healthData.mt5_initialized === false || healthData.terminal_ready === false || healthData.connected === false) {
+                return true;
+            }
+            var st = String(healthData.status || healthData.mt5_status || '').toLowerCase();
+            return st === 'not_ready' || st === 'disconnected' || st === 'mt5_not_ready';
+        }
+
         return {
+            buildHeaders: buildHeaders,
+
             checkHealth: function (cfg) {
                 var resolved;
                 try {
@@ -1575,10 +1716,10 @@
                     return Promise.reject(e);
                 }
                 var t0 = Date.now();
-                return httpRequest('GET', resolved.url + '/api/health', buildHeaders(resolved.key), null)
+                return bridgeFetch('GET', resolved.url, '/api/health', buildHeaders(resolved.key), null)
                     .then(function (res) {
                         if (!res.ok) {
-                            throw new Error('GET /api/health failed (' + formatBridgeHttpError(res) + ')');
+                            throw classifyBridgeHttpFailure('GET /api/health', res);
                         }
                         var data = parseJsonSafe(res.text) || { status: 'ok' };
                         return {
@@ -1586,7 +1727,8 @@
                             status: res.status,
                             latencyMs: Date.now() - t0,
                             data: data,
-                            bridgeUrl: resolved.url
+                            bridgeUrl: resolved.url,
+                            terminalNotReady: isHealthTerminalNotReady(data)
                         };
                     });
             },
@@ -1600,10 +1742,10 @@
                 } catch (e) {
                     return Promise.reject(e);
                 }
-                return httpRequest('GET', resolved.url + '/api/status', buildHeaders(resolved.key), null)
+                return bridgeFetch('GET', resolved.url, '/api/status', buildHeaders(resolved.key), null)
                     .then(function (res) {
                         if (!res.ok) {
-                            throw new Error('GET /api/status failed (' + formatBridgeHttpError(res) + ')');
+                            throw classifyBridgeHttpFailure('GET /api/status', res);
                         }
                         return parseJsonSafe(res.text) || { status: 'ok' };
                     });
@@ -1633,7 +1775,7 @@
                         return Promise.reject(new Error('MT5 Login ID must be a valid integer account number (or leave all fields blank to use the active MT5 terminal session).'));
                     }
                     if (!serverVal) {
-                        return Promise.reject(new Error('Enter the MT5 Broker Server Name (e.g. JustMarkets-Demo or Deriv-Demo).'));
+                        return Promise.reject(new Error('Enter the MT5 Broker Server Name (e.g. JustMarkets-Demo).'));
                     }
                     if (!passwordVal) {
                         return Promise.reject(new Error('Enter your MT5 Password to log into account #' + parsedLogin + '.'));
@@ -1645,18 +1787,21 @@
                     };
                 }
 
-                return httpRequest('GET', bridgeUrl + '/api/health', buildHeaders(), null)
+                var healthNotReadyHint = false;
+                return bridgeFetch('GET', bridgeUrl, '/api/health', buildHeaders(), null)
                     .then(function (hRes) {
                         if (!hRes.ok) {
-                            throw new Error('GET /api/health failed (' + formatBridgeHttpError(hRes) + ')');
+                            throw classifyBridgeHttpFailure('GET /api/health', hRes);
                         }
+                        var hData = parseJsonSafe(hRes.text) || {};
+                        healthNotReadyHint = isHealthTerminalNotReady(hData);
                         if (!loginPayload) {
                             return null;
                         }
-                        return httpRequest('POST', bridgeUrl + '/api/connect', buildHeaders(), loginPayload)
+                        return bridgeFetch('POST', bridgeUrl, '/api/connect', buildHeaders(), loginPayload)
                             .then(function (cRes) {
                                 if (cRes.status === 404 || cRes.status === 405) {
-                                    return httpRequest('POST', bridgeUrl + '/api/login', buildHeaders(), loginPayload);
+                                    return bridgeFetch('POST', bridgeUrl, '/api/login', buildHeaders(), loginPayload);
                                 }
                                 return cRes;
                             })
@@ -1666,21 +1811,36 @@
                                     return null;
                                 }
                                 if (!lRes.ok) {
-                                    throw new Error('Bridge MT5 login failed (' + formatBridgeHttpError(lRes) + ')');
+                                    throw classifyBridgeHttpFailure('POST /api/connect', lRes);
                                 }
+                                healthNotReadyHint = false;
                                 return parseJsonSafe(lRes.text) || null;
                             });
                     })
                     .then(function (loginData) {
-                        return httpRequest('GET', bridgeUrl + '/api/account', buildHeaders(), null)
+                        return bridgeFetch('GET', bridgeUrl, '/api/account', buildHeaders(), null)
                             .then(function (aRes) {
                                 if (!aRes.ok) {
                                     if (loginData && (loginData.login != null || loginData.balance != null)) {
                                         return parseAccountResponse(loginData, fallbackServerVal, options.mode);
                                     }
-                                    throw new Error('GET /api/account failed (' + formatBridgeHttpError(aRes) + ')');
+                                    if (healthNotReadyHint && aRes.status >= 500) {
+                                        throw createClassifiedBridgeError(
+                                            'MT5_NOT_READY',
+                                            'MT5 Terminal Not Ready (' + aRes.status + ')',
+                                            extractErrorDetail(aRes) || 'Start MetaTrader 5 on your host PC or enter JustMarkets credentials.'
+                                        );
+                                    }
+                                    throw classifyBridgeHttpFailure('GET /api/account', aRes);
                                 }
                                 var data = parseJsonSafe(aRes.text) || {};
+                                if (healthNotReadyHint && data.login == null && data.account == null && data.balance == null) {
+                                    throw createClassifiedBridgeError(
+                                        'MT5_NOT_READY',
+                                        'MT5 Terminal Not Ready',
+                                        'Bridge is online, but MetaTrader 5 terminal is not logged in yet.'
+                                    );
+                                }
                                 return parseAccountResponse(data, fallbackServerVal, options.mode);
                             });
                     });
@@ -1703,10 +1863,10 @@
             },
 
             getAvailableSymbols: function () {
-                return httpRequest('GET', bridgeUrl + '/api/symbols', buildHeaders(), null)
+                return bridgeFetch('GET', bridgeUrl, '/api/symbols', buildHeaders(), null)
                     .then(function (res) {
                         if (!res.ok) {
-                            throw new Error('GET /api/symbols failed (' + formatBridgeHttpError(res) + ')');
+                            throw classifyBridgeHttpFailure('GET /api/symbols', res);
                         }
                         var data = parseJsonSafe(res.text) || [];
                         var items = Array.isArray(data) ? data : (data.symbols || data.data || []);
@@ -1758,10 +1918,10 @@
                     targetUrl = resolved.url;
                     hdrs = buildHeaders(resolved.key);
                 }
-                return httpRequest('GET', targetUrl + '/api/market-data/' + encodeURIComponent(symbolCode), hdrs, null)
+                return bridgeFetch('GET', targetUrl, '/api/market-data/' + encodeURIComponent(symbolCode), hdrs, null)
                     .then(function (res) {
                         if (!res.ok) {
-                            throw new Error('GET /api/market-data/' + symbolCode + ' failed (' + formatBridgeHttpError(res) + ')');
+                            throw classifyBridgeHttpFailure('GET /api/market-data/' + symbolCode, res);
                         }
                         var raw = parseJsonSafe(res.text) || {};
                         var q = raw.tick || raw.market_data || raw.data || raw;
@@ -1817,10 +1977,10 @@
                     hdrs = buildHeaders(resolved.key);
                 }
                 var qs = 'timeframe=' + encodeURIComponent(tf) + '&count=' + encodeURIComponent(String(cnt));
-                return httpRequest('GET', targetUrl + '/api/candles/' + encodeURIComponent(symbolCode) + '?' + qs, hdrs, null)
+                return bridgeFetch('GET', targetUrl, '/api/candles/' + encodeURIComponent(symbolCode) + '?' + qs, hdrs, null)
                     .then(function (res) {
                         if (!res.ok) {
-                            throw new Error('GET /api/candles/' + symbolCode + ' failed (' + formatBridgeHttpError(res) + ')');
+                            throw classifyBridgeHttpFailure('GET /api/candles/' + symbolCode, res);
                         }
                         var data = parseJsonSafe(res.text) || [];
                         var rawList = Array.isArray(data) ? data : (data.candles || data.rates || data.data || data.bars || []);
@@ -1839,23 +1999,30 @@
                     magic: Number(order.magic || 234000),
                     comment: String(order.comment || 'PipTraderAI')
                 };
-                return httpRequest('POST', bridgeUrl + '/api/orders/open', buildHeaders(), payload).then(function (res) {
-                    if (!res.ok) {
-                        throw new Error('POST /api/orders/open failed (' + formatBridgeHttpError(res) + ')');
-                    }
-                    var raw = parseJsonSafe(res.text) || {};
-                    var data = raw.order || raw.result || raw.data || raw;
-                    var ticket = data.ticket || data.order || data.deal || data.position || String(Date.now());
-                    var fillPrice = Number(data.price || data.open_price || data.openPrice || order.referencePrice || 0);
-                    return {
-                        ticketId: String(ticket),
-                        symbol: order.symbol,
-                        side: payload.action,
-                        lotSize: payload.volume,
-                        entryPrice: fillPrice,
-                        statusMessage: 'Filled Ticket #' + ticket + ' @ ' + (fillPrice || 'MKT') + ' (MT5 Bridge)'
-                    };
-                });
+                return bridgeFetch('POST', bridgeUrl, '/api/orders/open', buildHeaders(), payload)
+                    .then(function (res) {
+                        if (res.status === 404 || res.status === 405) {
+                            return bridgeFetch('POST', bridgeUrl, '/api/order', buildHeaders(), payload);
+                        }
+                        return res;
+                    })
+                    .then(function (res) {
+                        if (!res.ok) {
+                            throw classifyBridgeHttpFailure('POST /api/orders/open', res);
+                        }
+                        var raw = parseJsonSafe(res.text) || {};
+                        var data = raw.order || raw.result || raw.data || raw;
+                        var ticket = data.ticket || data.order || data.deal || data.position || String(Date.now());
+                        var fillPrice = Number(data.price || data.open_price || data.openPrice || order.referencePrice || 0);
+                        return {
+                            ticketId: String(ticket),
+                            symbol: order.symbol,
+                            side: payload.action,
+                            lotSize: payload.volume,
+                            entryPrice: fillPrice,
+                            statusMessage: 'Filled Ticket #' + ticket + ' @ ' + (fillPrice || 'MKT') + ' (MT5 Bridge)'
+                        };
+                    });
             },
 
             closePosition: function (ticketId, symbolCode, partialVolume) {
@@ -1866,10 +2033,10 @@
                 if (symbolCode) payload.symbol = symbolCode;
                 if (partialVolume && Number(partialVolume) > 0) payload.volume = Number(partialVolume);
 
-                return httpRequest('POST', bridgeUrl + '/api/orders/close', buildHeaders(), payload)
+                return bridgeFetch('POST', bridgeUrl, '/api/orders/close', buildHeaders(), payload)
                     .then(function (res) {
                         if (!res.ok) {
-                            throw new Error('POST /api/orders/close failed (' + formatBridgeHttpError(res) + ')');
+                            throw classifyBridgeHttpFailure('POST /api/orders/close', res);
                         }
                         var raw = parseJsonSafe(res.text) || {};
                         var data = raw.result || raw.data || raw;
@@ -1893,16 +2060,16 @@
                     magic: Number(params.magic || 234000),
                     comment: String(params.comment || 'PipTraderAI')
                 };
-                return httpRequest('POST', bridgeUrl + '/api/orders/modify', buildHeaders(), payload)
+                return bridgeFetch('POST', bridgeUrl, '/api/orders/modify', buildHeaders(), payload)
                     .then(function (res) {
                         if (res.status === 404 || res.status === 405 || res.status === 422) {
-                            return httpRequest('POST', bridgeUrl + '/api/positions/modify', buildHeaders(), payload);
+                            return bridgeFetch('POST', bridgeUrl, '/api/positions/modify', buildHeaders(), payload);
                         }
                         return res;
                     })
                     .then(function (res) {
                         if (!res.ok) {
-                            throw new Error('Bridge MODIFY failed (' + formatBridgeHttpError(res) + ')');
+                            throw classifyBridgeHttpFailure('POST /api/orders/modify', res);
                         }
                         var data = parseJsonSafe(res.text) || {};
                         return {
@@ -1916,7 +2083,7 @@
             },
 
             getOpenPositions: function () {
-                return httpRequest('GET', bridgeUrl + '/api/positions', buildHeaders(), null).then(function (res) {
+                return bridgeFetch('GET', bridgeUrl, '/api/positions', buildHeaders(), null).then(function (res) {
                     if (!res.ok) return [];
                     var data = parseJsonSafe(res.text) || [];
                     var list = Array.isArray(data) ? data : (data.positions || data.data || []);
@@ -1945,9 +2112,9 @@
                     targetUrl = resolved.url;
                     hdrs = buildHeaders(resolved.key);
                 }
-                return httpRequest('GET', targetUrl + '/api/account', hdrs, null).then(function (res) {
+                return bridgeFetch('GET', targetUrl, '/api/account', hdrs, null).then(function (res) {
                     if (!res.ok) {
-                        throw new Error('GET /api/account failed (' + formatBridgeHttpError(res) + ')');
+                        throw classifyBridgeHttpFailure('GET /api/account', res);
                     }
                     var data = parseJsonSafe(res.text) || {};
                     return parseAccountResponse(data);
@@ -2127,10 +2294,6 @@
                 .then(function (acc) {
                     accountResult = acc;
                     // Resolve broker-specific symbol (e.g. XAUUSD -> XAUUSDm) via GET /api/symbols if available
-                    var symHeaders = {
-                        'Accept': 'application/json',
-                        'ngrok-skip-browser-warning': 'true'
-                    };
                     var effectiveKey = String(
                         cfg.apiKey != null
                             ? cfg.apiKey
@@ -2138,8 +2301,8 @@
                                 ? window.PipTraderConfig.getMt5BridgeApiKey()
                                 : '')
                     ).trim();
-                    if (effectiveKey) symHeaders['X-API-Key'] = effectiveKey;
-                    return httpRequest('GET', healthResult.bridgeUrl + '/api/symbols', symHeaders, null).then(function (sRes) {
+                    var symHeaders = probe.buildHeaders(effectiveKey);
+                    return httpRequest('GET', joinBridgeUrl(healthResult.bridgeUrl, '/api/symbols'), symHeaders, null).then(function (sRes) {
                         if (!sRes.ok) return null;
                         var raw = parseJsonSafe(sRes.text) || [];
                         var list = Array.isArray(raw) ? raw : (raw.symbols || raw.data || []);
