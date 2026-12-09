@@ -56,13 +56,28 @@
     var trackedLivePositionsByTicket = {};
     var activeBasketBySymbol = {};
     var basketClosedAtBySymbol = {};
+    var backgroundContextBySymbol = {};
+    var backgroundContextFetchedAt = {};
+    var tickBufferBySymbol = {};
+    var lastBurstFiredAtBySymbol = {};
+    var cachedRemotePositions = [];
+    var lastPositionsRefreshAt = 0;
+    var lastAccountMarginRefreshAt = 0;
     var sessionStartEquity = 0;
     var sessionTargetLocked = false;
     var activeTickSymbol = null;
     var latestAccountMetrics = { balance: 0, equity: 0, margin: 0, freeMargin: 0, currency: 'USD', currencySymbol: '$' };
     window.PipTraderLatestMetrics = latestAccountMetrics;
-    var EA_BASKET_COOLDOWN_MS = 60000; // 60-second cooldown after a full basket closes
-    var EA_POLL_INTERVAL_MS = 2500;    // 2.5-second fast Web Worker market scanner
+    var BACKGROUND_CONTEXT_MS = 10000; // 10s M5+M1 background context refresh
+    var POSITIONS_REFRESH_MS = 2000;   // 2s open positions refresh during 500ms turbo scans
+    var currentWorkerIntervalMs = 500;
+
+    function getConfiguredScanIntervalMs() {
+        var st = window.PipTraderScalperSettings;
+        var g = st && typeof st.getGlobal === 'function' ? st.getGlobal() : null;
+        var ms = Number((g && g.tickScanIntervalMs) || 500);
+        return (ms === 500 || ms === 1000 || ms === 2500) ? ms : 500;
+    }
 
     var originalCloseById = window.closePositionById;
     var originalCloseAll = window.closeAllPositions;
@@ -246,15 +261,17 @@
         }
     });
 
-    function startBackgroundEaScheduler(onTickFn) {
+    function startBackgroundEaScheduler(onTickFn, overrideMs) {
         stopBackgroundEaScheduler();
+        var intervalMs = Number(overrideMs || getConfiguredScanIntervalMs() || 500);
+        currentWorkerIntervalMs = intervalMs;
         try {
             if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
                 var workerCode = [
                     'var timer = null;',
                     'self.onmessage = function(e) {',
                     '  if (e.data && e.data.cmd === "start") {',
-                    '    var ms = Number(e.data.intervalMs || 2500);',
+                    '    var ms = Number(e.data.intervalMs || 500);',
                     '    if (timer) clearInterval(timer);',
                     '    timer = setInterval(function() { self.postMessage({ type: "tick", ts: Date.now() }); }, ms);',
                     '  } else if (e.data && e.data.cmd === "stop") {',
@@ -273,13 +290,13 @@
                 };
                 eaWorker.onerror = function () {
                     stopBackgroundEaScheduler();
-                    robotEaTimer = setInterval(onTickFn, EA_POLL_INTERVAL_MS);
+                    robotEaTimer = setInterval(onTickFn, intervalMs);
                 };
-                eaWorker.postMessage({ cmd: 'start', intervalMs: EA_POLL_INTERVAL_MS });
+                eaWorker.postMessage({ cmd: 'start', intervalMs: intervalMs });
                 return;
             }
         } catch (_) {}
-        robotEaTimer = setInterval(onTickFn, EA_POLL_INTERVAL_MS);
+        robotEaTimer = setInterval(onTickFn, intervalMs);
     }
 
     function stopBackgroundEaScheduler() {
@@ -936,6 +953,13 @@
         trackedLivePositionsByTicket = {};
         activeBasketBySymbol = {};
         basketClosedAtBySymbol = {};
+        backgroundContextBySymbol = {};
+        backgroundContextFetchedAt = {};
+        tickBufferBySymbol = {};
+        lastBurstFiredAtBySymbol = {};
+        cachedRemotePositions = [];
+        lastPositionsRefreshAt = 0;
+        lastAccountMarginRefreshAt = 0;
         lastTradedCandleBySymbol = {};
         sessionStartEquity = 0;
         sessionTargetLocked = false;
@@ -1247,172 +1271,120 @@
     };
 
     // =========================================================================
-    // 2. FAST MULTI-TRADE BURST SCALPER ENGINE (3-5 TRADES/SIGNAL + 2.5s WORKER)
-    //    - 2.5-second inline Web Worker + Wake Lock + Android background keep-alive
-    //    - M5 EMA(9)/EMA(21) trend + M1 EMA(5)xEMA(13) + RSI(7) + 0.55*ATR range
-    //    - Only enters new burst when total open positions for the symbol === 0
-    //    - Free margin guard: total basket margin never exceeds 65% of freeMargin
-    //    - Staggered TPs: 1.2x, 1.8x, 2.4x, 3.0x, 3.6x ATR; SL >= max(2x ATR, 20p Gold)
-    //    - Fast Break-Even: once TP1 hits or move >= +1.0x ATR, move SL to entry
-    //    - 60-second cooldown after full basket closes + Session Profit Target lock
+    // 2. SUB-SECOND PARALLEL MULTI-TRADE BURST SCALPER ENGINE (PipScalperCore)
+    //    - 500ms (configurable 500ms / 1000ms / 2500ms) inline Web Worker scanner
+    //    - 10s Background Context: M5 EMA(9)/EMA(21) bias + M1 ATR(14) & EMA(5/13)
+    //    - Rolling 8-tick buffer -> impulse >= tickSensitivity * M1_ATR(14)
+    //    - Promise.allSettled parallel multi-trade bursts (3–10 orders) with
+    //      unique Idempotency-Key UUID per order & staggered TPs (1.0x..6.2x ATR)
+    //    - Live freeMargin guard (<= 65% free margin) & maxOpenBasket (default 10)
+    //    - Parallel Break-Even lock via Promise.allSettled at TP1 or +0.9x ATR
+    //    - Fast configurable burstCooldownSec (2s / 5s / 15s / 30s) re-entry
     // =========================================================================
-    function computeBurstLotAndCount(resolvedSymbol, symCfg, entryPrice) {
-        var baseLot = Math.max(0.01, Number((symCfg && symCfg.lotSize) || 0.01));
-        var count = Math.max(3, Math.min(5, Math.round(Number((symCfg && symCfg.burstCount) || 4))));
-        var lot = baseLot;
-
-        if (symCfg && symCfg.autoScaleLot && latestAccountMetrics.equity > 0) {
-            var targetKey = symCfg.sessionProfitTarget || '100';
-            var scaleDivisor = targetKey === '100' ? 1200 : (targetKey === '50' ? 1600 : 1800);
-            var scaled = Math.floor((latestAccountMetrics.equity / scaleDivisor) * 100) / 100;
-            lot = Math.max(baseLot, Math.min(Number((baseLot * 3).toFixed(2)), Math.max(0.01, scaled)));
+    function refreshBackgroundContextIfNeeded(resolvedSymbol, symKey) {
+        var core = window.PipScalperCore;
+        var now = Date.now();
+        var existing = backgroundContextBySymbol[symKey];
+        if (existing && (now - (backgroundContextFetchedAt[symKey] || 0)) < BACKGROUND_CONTEXT_MS) {
+            return Promise.resolve(existing);
         }
-
-        var freeMargin = latestAccountMetrics.freeMargin > 0
-            ? latestAccountMetrics.freeMargin
-            : Math.max(0, (latestAccountMetrics.equity || latestAccountMetrics.balance || 0) - (latestAccountMetrics.margin || 0));
-
-        if (freeMargin > 0 && typeof adapter.estimateRequiredMargin === 'function') {
-            var maxAllowedMargin = freeMargin * 0.65;
-            var check = adapter.estimateRequiredMargin({
-                symbol: resolvedSymbol,
-                lotSize: lot,
-                ordersCount: count,
-                quotePrice: entryPrice,
-                currency: latestAccountMetrics.currency || 'USD'
-            });
-            if (check.requiredMargin > maxAllowedMargin) {
-                var ratio = maxAllowedMargin / Math.max(0.01, check.requiredMargin);
-                var fittedLot = Math.floor((lot * ratio) * 100) / 100;
-                if (fittedLot >= 0.01) {
-                    lot = Number(fittedLot.toFixed(2));
-                } else {
-                    lot = 0.01;
-                    // Try reducing burst count down to 3 if needed to respect 65% free margin cap
-                    while (count > 3) {
-                        count--;
-                        var retry = adapter.estimateRequiredMargin({
-                            symbol: resolvedSymbol,
-                            lotSize: lot,
-                            ordersCount: count,
-                            quotePrice: entryPrice,
-                            currency: latestAccountMetrics.currency || 'USD'
-                        });
-                        if (retry.requiredMargin <= maxAllowedMargin) break;
-                    }
-                    var finalCheck = adapter.estimateRequiredMargin({
-                        symbol: resolvedSymbol,
-                        lotSize: lot,
-                        ordersCount: count,
-                        quotePrice: entryPrice,
-                        currency: latestAccountMetrics.currency || 'USD'
-                    });
-                    if (finalCheck.requiredMargin > maxAllowedMargin) {
-                        return {
-                            ok: false,
-                            lot: lot,
-                            count: count,
-                            requiredMargin: finalCheck.requiredMargin,
-                            maxAllowedMargin: Number(maxAllowedMargin.toFixed(2))
-                        };
-                    }
-                }
-            }
-            var okCheck = adapter.estimateRequiredMargin({
-                symbol: resolvedSymbol,
-                lotSize: lot,
-                ordersCount: count,
-                quotePrice: entryPrice,
-                currency: latestAccountMetrics.currency || 'USD'
-            });
-            return {
-                ok: true,
-                lot: Number(lot.toFixed(2)),
-                count: count,
-                requiredMargin: okCheck.requiredMargin,
-                maxAllowedMargin: Number(maxAllowedMargin.toFixed(2))
-            };
-        }
-
-        return { ok: true, lot: Number(lot.toFixed(2)), count: count, requiredMargin: 0, maxAllowedMargin: 0 };
+        return Promise.all([
+            adapter.getHistoricalCandles({ symbol: resolvedSymbol, timeframe: 'M5', hours: 12 }).catch(function () { return []; }),
+            adapter.getHistoricalCandles({ symbol: resolvedSymbol, timeframe: 'M1', hours: 4 }).catch(function () { return []; })
+        ]).then(function (res) {
+            var m5 = res[0] || [];
+            var m1 = res[1] || [];
+            var ctx = core && typeof core.computeBackgroundContext === 'function'
+                ? core.computeBackgroundContext(m5, m1, resolvedSymbol)
+                : { symbol: resolvedSymbol, m5Bias: 'NEUTRAL', m1Bias: 'NEUTRAL', m1Atr14: 1.0, updatedAt: Date.now() };
+            backgroundContextBySymbol[symKey] = ctx;
+            backgroundContextFetchedAt[symKey] = Date.now();
+            return ctx;
+        });
     }
 
-    function runFastProfitProtection(remotePositions) {
-        var openBySym = {};
-        (remotePositions || []).forEach(function (p) {
-            if (!p || !p.symbol) return;
-            var k = String(p.symbol).toUpperCase();
-            if (!openBySym[k]) openBySym[k] = [];
-            openBySym[k].push(p);
+    function ensureFreshFreeMargin(forceRefresh) {
+        var now = Date.now();
+        var curFree = latestAccountMetrics.freeMargin > 0
+            ? latestAccountMetrics.freeMargin
+            : Math.max(0, (latestAccountMetrics.equity || latestAccountMetrics.balance || 0) - (latestAccountMetrics.margin || 0));
+        if (!forceRefresh && curFree > 0 && (now - lastAccountMarginRefreshAt) < 2500) {
+            return Promise.resolve(curFree);
+        }
+        return adapter.getAccountBalance()
+            .then(function (bal) {
+                lastAccountMarginRefreshAt = Date.now();
+                applyAccountMetricsToUi(bal, { forceLog: false, source: 'Margin Check' });
+                return latestAccountMetrics.freeMargin > 0
+                    ? latestAccountMetrics.freeMargin
+                    : Math.max(0, (latestAccountMetrics.equity || latestAccountMetrics.balance || 0) - (latestAccountMetrics.margin || 0));
+            })
+            .catch(function () {
+                return curFree;
+            });
+    }
+
+    function runParallelBreakEvenForSymbol(resolvedSymbol, symKey, symbolOpen, quote, ctx) {
+        var core = window.PipScalperCore;
+        if (!core || !symbolOpen || !symbolOpen.length || !quote || !(quote.bid > 0 && quote.ask > 0)) {
+            return Promise.resolve();
+        }
+        var basket = activeBasketBySymbol[symKey] || null;
+        var beActions = core.evaluateBreakEvenUpdates({
+            positions: symbolOpen,
+            quote: quote,
+            atr14: ctx && ctx.m1Atr14 ? ctx.m1Atr14 : 0,
+            basketInitialCount: basket ? basket.count : 0,
+            symbolCode: resolvedSymbol,
+            alreadyLockedTickets: breakEvenModifiedTickets
+        });
+        if (!beActions.length) return Promise.resolve();
+
+        beActions.forEach(function (act) {
+            breakEvenModifiedTickets[String(act.ticket)] = true;
         });
 
-        // Detect full basket closure -> arm 60-second cooldown
-        Object.keys(activeBasketBySymbol).forEach(function (symKey) {
-            var openList = openBySym[symKey] || [];
-            if (openList.length === 0) {
-                basketClosedAtBySymbol[symKey] = Date.now();
-                delete activeBasketBySymbol[symKey];
-                safeLog('[EA Cooldown] ' + symKey + ' basket fully closed — 60s cooldown active before next burst.', 'text-amber-400');
-            }
-        });
-
-        var protectChain = Promise.resolve();
-        Object.keys(openBySym).forEach(function (symKey) {
-            var posList = openBySym[symKey];
-            if (!posList.length) return;
-            var needBe = posList.some(function (p) { return p && p.ticket && !breakEvenModifiedTickets[p.ticket]; });
-            if (!needBe) return;
-
-            protectChain = protectChain.then(function () {
-                var exactSym = posList[0].symbol;
-                var basket = activeBasketBySymbol[symKey] || null;
-                return adapter.getTick(exactSym).then(function (quote) {
-                    if (!quote || !(quote.bid > 0 && quote.ask > 0)) return;
-                    var meta = adapter.inferDecimalsAndPip ? adapter.inferDecimalsAndPip(exactSym, quote.bid) : { decimals: 2, pipSize: 0.1 };
-                    var tp1HitByCount = Boolean(basket && posList.length < basket.count && posList.some(function (p) {
-                        var curP = p.side === 'BUY' ? quote.bid : quote.ask;
-                        return p.side === 'BUY' ? (curP > p.entry) : (curP < p.entry);
-                    }));
-
-                    posList.forEach(function (pos) {
-                        if (!pos || !pos.entry || breakEvenModifiedTickets[pos.ticket]) return;
-                        var curPrice = pos.side === 'BUY' ? quote.bid : quote.ask;
-                        var move = pos.side === 'BUY' ? (curPrice - pos.entry) : (pos.entry - curPrice);
-                        var storedSl = initialSlDistByTicket[String(pos.ticket)];
-                        var atrRef = (basket && basket.atr > 0)
-                            ? basket.atr
-                            : ((isFinite(storedSl) && storedSl > 0) ? (storedSl * 0.5) : (10 * meta.pipSize));
-                        var tp1Dist = (basket && basket.tp1Dist > 0) ? basket.tp1Dist : (1.2 * atrRef);
-
-                        if (move > 0 && (tp1HitByCount || move >= atrRef || move >= tp1Dist)) {
-                            breakEvenModifiedTickets[pos.ticket] = true;
-                            var beSl = Number(pos.entry.toFixed(meta.decimals));
-                            adapter.modifyPosition({
-                                ticket: pos.ticket,
-                                symbol: pos.symbol,
-                                sl: beSl,
-                                tp: Number(pos.tp || 0),
-                                comment: 'PipTraderAI BE'
-                            }).then(function (modRes) {
-                                safeLog('[EA BE Protection] ' + modRes.statusMessage + ' (SL locked at Break-Even ' + beSl + ')', 'text-buy');
-                            }).catch(function () {
-                                delete breakEvenModifiedTickets[pos.ticket];
-                            });
-                        }
-                    });
-                }).catch(function () {});
+        var promises = beActions.map(function (act) {
+            return adapter.modifyPosition({
+                ticket: act.ticket,
+                symbol: act.symbol,
+                sl: act.newSl,
+                tp: act.tp,
+                comment: 'PipScalperAI BE'
+            }).then(function (res) {
+                return { act: act, res: res };
+            }).catch(function (err) {
+                delete breakEvenModifiedTickets[String(act.ticket)];
+                throw err;
             });
         });
-        return protectChain;
+
+        return Promise.allSettled(promises).then(function (results) {
+            var lockedCount = 0;
+            results.forEach(function (r) {
+                if (r.status === 'fulfilled') lockedCount++;
+            });
+            if (lockedCount > 0) {
+                safeLog(
+                    '[EA PARALLEL BE] Locked ' + lockedCount + '/' + beActions.length + ' ' + resolvedSymbol +
+                    ' position(s) at Break-Even (' + beActions[0].reason + ')',
+                    'text-buy'
+                );
+            }
+        });
     }
 
     function evaluateAndRunLiveRobotCycle() {
-        if (!adapter.isConnected() || typeof eaRunning === 'undefined' || !eaRunning || isScanning) return;
+        var core = window.PipScalperCore;
+        if (!core || !adapter.isConnected() || typeof eaRunning === 'undefined' || !eaRunning || isScanning) return;
         isScanning = true;
 
         var connInfo = adapter.getConnectionInfo();
         var scalperStore = window.PipTraderScalperSettings;
-        var globalCfg = scalperStore ? scalperStore.getGlobal() : { lotSize: 0.01, burstCount: 4, sessionProfitTarget: '100' };
+        var globalCfg = scalperStore ? scalperStore.getGlobal() : {
+            lotSize: 0.01, burstCount: 5, tickScanIntervalMs: 500, maxOpenBasket: 10,
+            burstCooldownSec: 5, tickSensitivity: 0.25, aggressiveBothWays: false, sessionProfitTarget: '100'
+        };
 
         // Check Session Profit Target (+50%, +100% Double Account, or Unlimited)
         var targetKey = globalCfg.sessionProfitTarget || '100';
@@ -1431,200 +1403,239 @@
             }
         }
 
-        adapter.getOpenPositions()
-            .then(function (remotePositions) {
-                var livePos = Array.isArray(remotePositions) ? remotePositions : [];
-                applyRemotePositions(livePos, connInfo);
-                return runFastProfitProtection(livePos).then(function () { return livePos; });
+        var now = Date.now();
+        var positionsPromise = (now - lastPositionsRefreshAt >= POSITIONS_REFRESH_MS || lastPositionsRefreshAt === 0)
+            ? adapter.getOpenPositions().then(function (remotePositions) {
+                cachedRemotePositions = Array.isArray(remotePositions) ? remotePositions : [];
+                lastPositionsRefreshAt = Date.now();
+                applyRemotePositions(cachedRemotePositions, connInfo);
+                return cachedRemotePositions;
             })
-            .then(function (livePos) {
-                if (sessionTargetLocked) return;
+            : Promise.resolve(cachedRemotePositions);
 
+        positionsPromise
+            .then(function (livePos) {
                 var pairEl = document.getElementById('ea-pair');
                 var fallbackPair = (pairEl && pairEl.value) || 'XAUUSD';
                 var enabledList = scalperStore ? scalperStore.getEnabledSymbols() : [fallbackPair];
 
-                var scanChain = Promise.resolve();
-                enabledList.forEach(function (rawSym) {
-                    scanChain = scanChain.then(function () {
-                        if (typeof eaRunning === 'undefined' || !eaRunning || sessionTargetLocked) return;
-                        return ensureResolvedBrokerSymbol(rawSym, false).then(function (symInfo) {
-                            var resolvedSymbol = symInfo.code;
-                            var symKey = String(resolvedSymbol).toUpperCase();
-                            var meta = adapter.inferDecimalsAndPip
-                                ? adapter.inferDecimalsAndPip(resolvedSymbol, symInfo.bid || 0)
-                                : { decimals: symInfo.decimals || 2, pipSize: symInfo.pipSize || 0.1 };
-                            var decimals = meta.decimals;
-                            var pipSize = meta.pipSize;
-                            var gold = adapter.isGoldSymbol ? adapter.isGoldSymbol(resolvedSymbol) : (symKey.indexOf('XAU') !== -1);
+                var scanPromises = enabledList.map(function (rawSym) {
+                    if (typeof eaRunning === 'undefined' || !eaRunning) return Promise.resolve();
+                    return ensureResolvedBrokerSymbol(rawSym, false).then(function (symInfo) {
+                        var resolvedSymbol = symInfo.code;
+                        var symKey = String(resolvedSymbol).toUpperCase();
+                        var meta = core.inferSymbolMeta(resolvedSymbol);
+                        var decimals = meta.decimals;
+                        var symCfg = scalperStore ? scalperStore.getForSymbol(resolvedSymbol) : {
+                            lotSize: 0.01, autoScaleLot: false, burstCount: 5, tickScanIntervalMs: 500,
+                            maxOpenBasket: 10, burstCooldownSec: 5, tickSensitivity: 0.25,
+                            aggressiveBothWays: false, sessionProfitTarget: '100', slPips: meta.minSlPips, tpPips: 40
+                        };
 
-                            // Strict rule: ONLY enter a new burst when total open positions for the symbol === 0
-                            var symbolOpen = livePos.filter(function (p) {
-                                return p && String(p.symbol || '').toUpperCase() === symKey;
-                            });
-                            if (symbolOpen.length > 0) return;
+                        var symbolOpen = (livePos || []).filter(function (p) {
+                            return p && String(p.symbol || '').toUpperCase() === symKey;
+                        });
+                        if (symbolOpen.length === 0 && activeBasketBySymbol[symKey]) {
+                            delete activeBasketBySymbol[symKey];
+                        }
 
-                            // 60-second cooldown after full basket closes
-                            var closedAt = basketClosedAtBySymbol[symKey] || 0;
-                            if (closedAt > 0 && (Date.now() - closedAt) < EA_BASKET_COOLDOWN_MS) {
-                                return;
+                        return Promise.all([
+                            refreshBackgroundContextIfNeeded(resolvedSymbol, symKey),
+                            adapter.getTick(resolvedSymbol)
+                        ]).then(function (pairRes) {
+                            var ctx = pairRes[0];
+                            var quote = pairRes[1] || {};
+                            if (!(quote.bid > 0 || quote.ask > 0)) return;
+
+                            if (String(rawSym).toUpperCase() === String(fallbackPair).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)) {
+                                updateQuoteStrip(symInfo, quote, rawSym);
                             }
 
-                            return Promise.all([
-                                adapter.getHistoricalCandles({ symbol: resolvedSymbol, timeframe: 'M5', hours: 12 }),
-                                adapter.getHistoricalCandles({ symbol: resolvedSymbol, timeframe: 'M1', hours: 4 }),
-                                adapter.getTick(resolvedSymbol)
-                            ]).then(function (res) {
-                                var m5Candles = res[0] || [];
-                                var m1Candles = res[1] || [];
-                                var quote = res[2] || {};
-                                if (quote && (quote.bid > 0 || quote.ask > 0) && String(rawSym).toUpperCase() === String(fallbackPair).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)) {
-                                    updateQuoteStrip(symInfo, quote, rawSym);
-                                }
+                            // Push live quote into rolling 8-tick impulse buffer
+                            tickBufferBySymbol[symKey] = core.pushTickToBuffer(tickBufferBySymbol[symKey], quote, 8);
 
-                                var evalRes = adapter.evaluateFastBurstSignal(m1Candles, m5Candles, resolvedSymbol);
-                                var symCfg = scalperStore ? scalperStore.getForSymbol(resolvedSymbol) : {
-                                    lotSize: 0.01, autoScaleLot: false, burstCount: 4, sessionProfitTarget: '100', slPips: gold ? 20 : 12, tpPips: gold ? 40 : 24
-                                };
+                            // 1) Parallel Break-Even check on any open positions for this symbol
+                            return runParallelBreakEvenForSymbol(resolvedSymbol, symKey, symbolOpen, quote, ctx)
+                                .then(function () {
+                                    if (sessionTargetLocked) return;
 
-                                if (evalRes.signal !== 'BUY' && evalRes.signal !== 'SELL') {
-                                    var waitSig = [symKey, evalRes.m5Trend, evalRes.lastM1Time || 0].join('|');
-                                    if (waitSig !== lastLoggedWaitKey) {
-                                        lastLoggedWaitKey = waitSig;
-                                        safeLog(
-                                            '[EA 2.5s Scan] ' + resolvedSymbol + ' | M5 ' + evalRes.m5Trend +
-                                            ' | RSI7 ' + (evalRes.m1Rsi7 != null ? evalRes.m1Rsi7.toFixed(1) : '-') +
-                                            ' | ATR ' + (evalRes.m1Atr14 != null ? evalRes.m1Atr14.toFixed(decimals) : '-') +
-                                            ' -> WAIT (' + evalRes.reason + ')',
-                                            'text-slate-400'
-                                        );
+                                    // 2) Fast cooldown & basket slot check
+                                    var maxOpen = symCfg.maxOpenBasket || 10;
+                                    if (symbolOpen.length >= maxOpen) return;
+
+                                    var cooldownMs = Math.max(2, Number(symCfg.burstCooldownSec || 5)) * 1000;
+                                    var lastBurstAt = lastBurstFiredAtBySymbol[symKey] || 0;
+                                    if (lastBurstAt > 0 && (Date.now() - lastBurstAt) < cooldownMs) return;
+
+                                    // 3) Evaluate live sub-second tick impulse via shared PipScalperCore
+                                    var evalRes = core.evaluateTickImpulseSignal({
+                                        ticks: tickBufferBySymbol[symKey],
+                                        context: ctx,
+                                        symbolCode: resolvedSymbol,
+                                        tickSensitivity: symCfg.tickSensitivity,
+                                        aggressiveBothWays: symCfg.aggressiveBothWays
+                                    });
+
+                                    if (evalRes.signal !== 'BUY' && evalRes.signal !== 'SELL') {
+                                        var waitSig = [symKey, ctx.m5Bias, ctx.m1Bias, Math.floor(Date.now() / 15000)].join('|');
+                                        if (waitSig !== lastLoggedWaitKey) {
+                                            lastLoggedWaitKey = waitSig;
+                                            safeLog(
+                                                '[EA ' + currentWorkerIntervalMs + 'ms Tick Scan] ' + resolvedSymbol +
+                                                ' | M5 ' + ctx.m5Bias + ' | ATR ' + Number(ctx.m1Atr14 || 0).toFixed(decimals) +
+                                                ' | Open ' + symbolOpen.length + '/' + maxOpen +
+                                                ' -> ' + evalRes.reason,
+                                                'text-slate-400'
+                                            );
+                                        }
+                                        return;
                                     }
-                                    return;
-                                }
 
-                                if (evalRes.lastM1Time && evalRes.lastM1Time === lastTradedCandleBySymbol[symKey]) {
-                                    return;
-                                }
+                                    var side = evalRes.signal;
+                                    var entryPrice = side === 'BUY' ? Number(quote.ask || quote.bid || 0) : Number(quote.bid || quote.ask || 0);
+                                    if (!isFinite(entryPrice) || entryPrice <= 0) return;
 
-                                var side = evalRes.signal;
-                                var entryPrice = side === 'BUY' ? Number(quote.ask || quote.bid || 0) : Number(quote.bid || quote.ask || 0);
-                                if (!isFinite(entryPrice) || entryPrice <= 0) {
-                                    safeLog('[EA ERROR] ' + resolvedSymbol + ' live Bid/Ask unavailable — burst skipped.', 'text-luminous');
-                                    return;
-                                }
+                                    // 4) Check live freeMargin & build parallel burst plan
+                                    return ensureFreshFreeMargin(true).then(function (liveFreeMargin) {
+                                        var plan = core.buildBurstOrderPlan({
+                                            symbolCode: resolvedSymbol,
+                                            side: side,
+                                            entryPrice: entryPrice,
+                                            m1Atr14: ctx.m1Atr14,
+                                            burstCount: symCfg.burstCount,
+                                            lotSize: symCfg.lotSize,
+                                            autoScaleLot: symCfg.autoScaleLot,
+                                            sessionProfitTarget: symCfg.sessionProfitTarget,
+                                            equity: latestAccountMetrics.equity || latestAccountMetrics.balance || 0,
+                                            freeMargin: liveFreeMargin,
+                                            openCount: symbolOpen.length,
+                                            maxOpenBasket: maxOpen,
+                                            currency: latestAccountMetrics.currency || 'USD',
+                                            slPips: symCfg.slPips
+                                        });
 
-                                var sizing = computeBurstLotAndCount(resolvedSymbol, symCfg, entryPrice);
-                                if (!sizing.ok) {
-                                    safeLog(
-                                        '[EA Margin Guard] ' + resolvedSymbol + ' ' + side + ' skipped — basket margin ' +
-                                        sizing.requiredMargin.toFixed(2) + ' exceeds 65% free margin cap (' + sizing.maxAllowedMargin.toFixed(2) + ').',
-                                        'text-amber-400'
-                                    );
-                                    return;
-                                }
+                                        if (!plan.ok || !plan.orders.length) {
+                                            safeLog(
+                                                '[EA Margin/Basket Guard] ' + resolvedSymbol + ' ' + side + ' skipped: ' + plan.skipReason,
+                                                'text-amber-400'
+                                            );
+                                            return;
+                                        }
 
-                                var minFloorSl = (gold ? 20 : 10) * pipSize;
-                                var slDist = Math.max(Number(evalRes.slDistance || minFloorSl), Number(symCfg.slPips || 20) * pipSize, minFloorSl);
-                                var stopLoss = side === 'BUY'
-                                    ? Number((entryPrice - slDist).toFixed(decimals))
-                                    : Number((entryPrice + slDist).toFixed(decimals));
-                                var slPipsVal = Math.max(gold ? 20 : 10, Math.round(slDist / pipSize));
-                                var tpDistances = Array.isArray(evalRes.tpDistances) && evalRes.tpDistances.length >= sizing.count
-                                    ? evalRes.tpDistances
-                                    : [1.2, 1.8, 2.4, 3.0, 3.6].map(function (m) { return Number((m * Math.max(evalRes.m1Atr14 || (10 * pipSize), 6 * pipSize)).toFixed(decimals)); });
+                                        // Arm fast cooldown immediately to prevent duplicate bursts on the next 500ms tick
+                                        lastBurstFiredAtBySymbol[symKey] = Date.now();
 
-                                lastTradedCandleBySymbol[symKey] = evalRes.lastM1Time || Date.now();
-                                safeLog(
-                                    '[EA BURST ' + sizing.count + 'x] ' + resolvedSymbol + ' ' + side + ' (' + evalRes.reason + ') | ' +
-                                    sizing.lot.toFixed(2) + ' lot x ' + sizing.count + ' | SL ' + stopLoss.toFixed(decimals) +
-                                    ' | Staggered TPs: 1.2x..3.6x ATR',
-                                    side === 'BUY' ? 'text-buy' : 'text-luminous'
-                                );
+                                        safeLog(
+                                            '[EA PARALLEL BURST ' + plan.orders.length + 'x] ' + resolvedSymbol + ' ' + side +
+                                            ' (' + evalRes.reason + ') | ' + plan.lotSize.toFixed(2) + ' lot x ' + plan.orders.length +
+                                            ' | SL ' + plan.slPrice.toFixed(decimals) +
+                                            ' | Staggered TPs: 1.0x..' + plan.orders[plan.orders.length - 1].tpMultiplier.toFixed(1) + 'x ATR',
+                                            side === 'BUY' ? 'text-buy' : 'text-luminous'
+                                        );
 
-                                var filledTickets = [];
-                                var burstChain = Promise.resolve();
-                                for (var bIdx = 0; bIdx < sizing.count; bIdx++) {
-                                    (function (orderIdx) {
-                                        burstChain = burstChain.then(function () {
-                                            var tpDist = Number(tpDistances[orderIdx] || tpDistances[tpDistances.length - 1]);
-                                            var takeProfit = side === 'BUY'
-                                                ? Number((entryPrice + tpDist).toFixed(decimals))
-                                                : Number((entryPrice - tpDist).toFixed(decimals));
-                                            var tpPipsVal = Math.max(10, Math.round(tpDist / pipSize));
-
+                                        // 5) Fire ALL orders simultaneously in parallel via Promise.allSettled
+                                        //    (brokerAdapter.js injects a fresh Idempotency-Key: crypto.randomUUID() per request)
+                                        var burstStartMs = Date.now();
+                                        var orderPromises = plan.orders.map(function (order) {
                                             return adapter.placeOrder({
-                                                symbol: resolvedSymbol,
-                                                side: side,
-                                                lotSize: sizing.lot,
-                                                slPips: slPipsVal,
-                                                tpPips: tpPipsVal,
-                                                slPrice: stopLoss,
-                                                tpPrice: takeProfit,
+                                                symbol: order.symbol,
+                                                side: order.side,
+                                                lotSize: order.lotSize,
+                                                slPips: order.slPips,
+                                                tpPips: order.tpPips,
+                                                slPrice: order.slPrice,
+                                                tpPrice: order.tpPrice,
                                                 liveQuote: quote,
-                                                comment: 'PipScalperAI_B' + (orderIdx + 1)
+                                                comment: order.comment
                                             }).then(function (fill) {
-                                                filledTickets.push(String(fill.ticketId));
-                                                initialSlDistByTicket[String(fill.ticketId)] = slDist;
-                                                safeLog(
-                                                    '[EA BURST ' + (orderIdx + 1) + '/' + sizing.count + '] Ticket #' + fill.ticketId +
-                                                    ' | ' + resolvedSymbol + ' ' + side + ' ' + sizing.lot.toFixed(2) +
-                                                    ' | SL ' + stopLoss.toFixed(decimals) + ' | TP' + (orderIdx + 1) + ' ' + takeProfit.toFixed(decimals),
-                                                    'text-buy'
-                                                );
-                                                var listRef = getLivePositionsRef();
-                                                if (listRef) {
-                                                    listRef.unshift({
-                                                        id: 'LIVE-' + fill.ticketId,
-                                                        ticket: String(fill.ticketId),
-                                                        pair: resolvedSymbol,
-                                                        side: side,
-                                                        lot: sizing.lot,
-                                                        entry: fill.entryPrice || entryPrice,
-                                                        sl: stopLoss,
-                                                        tp: takeProfit,
-                                                        pnl: 0,
-                                                        broker: formatDisplayLabel(connInfo),
-                                                        isLiveApi: true
-                                                    });
-                                                }
-                                            }).catch(function (orderErr) {
-                                                var errCode = orderErr && orderErr.bridgeErrorCode;
-                                                if (errCode === 'BROKER_ACCOUNT_NOT_HOT') {
-                                                    setCardErrorBadge(orderErr);
-                                                    setInlineMt5Status('warn', '409 BROKER_ACCOUNT_NOT_HOT', orderErr.message, true);
-                                                }
-                                                safeLog('[EA BURST ERROR ' + (orderIdx + 1) + '/' + sizing.count + '] ' + resolvedSymbol + ': ' + ((orderErr && orderErr.message) || orderErr), 'text-luminous');
+                                                return { order: order, fill: fill };
                                             });
                                         });
-                                    })(bIdx);
-                                }
 
-                                return burstChain.then(function () {
-                                    if (filledTickets.length > 0) {
-                                        activeBasketBySymbol[symKey] = {
-                                            symbol: resolvedSymbol,
-                                            side: side,
-                                            entry: entryPrice,
-                                            count: filledTickets.length,
-                                            atr: evalRes.m1Atr14 || (slDist * 0.5),
-                                            tp1Dist: Number(tpDistances[0] || (1.2 * (evalRes.m1Atr14 || (10 * pipSize)))),
-                                            tickets: filledTickets,
-                                            openedAt: Date.now()
-                                        };
-                                        if (typeof window.renderPositions === 'function') window.renderPositions();
-                                        safeToast('Burst ' + side + ': ' + filledTickets.length + '/' + sizing.count + ' filled on ' + resolvedSymbol);
-                                        syncBrokerAccountAndPositions({ forceLog: true, source: 'Burst Fill Sync' });
-                                    } else {
-                                        delete lastTradedCandleBySymbol[symKey];
-                                    }
+                                        return Promise.allSettled(orderPromises).then(function (settled) {
+                                            var elapsedMs = Date.now() - burstStartMs;
+                                            var filledTickets = [];
+                                            var failedMsgs = [];
+                                            var listRef = getLivePositionsRef();
+
+                                            settled.forEach(function (resItem, idx) {
+                                                var ord = plan.orders[idx];
+                                                if (resItem.status === 'fulfilled') {
+                                                    var fill = resItem.value.fill;
+                                                    var tk = String(fill.ticketId);
+                                                    filledTickets.push(tk);
+                                                    initialSlDistByTicket[tk] = plan.slDistance;
+                                                    var newPosObj = {
+                                                        ticket: tk,
+                                                        symbol: resolvedSymbol,
+                                                        side: side,
+                                                        lot: ord.lotSize,
+                                                        entry: fill.entryPrice || entryPrice,
+                                                        sl: ord.slPrice,
+                                                        tp: ord.tpPrice,
+                                                        pnl: 0
+                                                    };
+                                                    cachedRemotePositions.unshift(newPosObj);
+                                                    if (listRef) {
+                                                        listRef.unshift({
+                                                            id: 'LIVE-' + tk,
+                                                            ticket: tk,
+                                                            pair: resolvedSymbol,
+                                                            side: side,
+                                                            lot: ord.lotSize,
+                                                            entry: fill.entryPrice || entryPrice,
+                                                            sl: ord.slPrice,
+                                                            tp: ord.tpPrice,
+                                                            pnl: 0,
+                                                            broker: formatDisplayLabel(connInfo),
+                                                            isLiveApi: true
+                                                        });
+                                                    }
+                                                } else {
+                                                    var errObj = resItem.reason;
+                                                    if (errObj && errObj.bridgeErrorCode === 'BROKER_ACCOUNT_NOT_HOT') {
+                                                        setCardErrorBadge(errObj);
+                                                        setInlineMt5Status('warn', '409 BROKER_ACCOUNT_NOT_HOT', errObj.message, true);
+                                                    }
+                                                    failedMsgs.push('#' + ord.index + ': ' + ((errObj && errObj.message) || errObj));
+                                                }
+                                            });
+
+                                            if (filledTickets.length > 0) {
+                                                var prevCount = activeBasketBySymbol[symKey] ? activeBasketBySymbol[symKey].count : 0;
+                                                activeBasketBySymbol[symKey] = {
+                                                    symbol: resolvedSymbol,
+                                                    side: side,
+                                                    entry: entryPrice,
+                                                    count: Math.max(prevCount, symbolOpen.length + filledTickets.length),
+                                                    atr: ctx.m1Atr14 || (plan.slDistance * 0.5),
+                                                    tp1Dist: plan.tp1Distance,
+                                                    tickets: filledTickets,
+                                                    openedAt: Date.now()
+                                                };
+                                                safeLog(
+                                                    '[EA BURST FILLED] ' + filledTickets.length + '/' + plan.orders.length +
+                                                    ' parallel ' + side + ' orders on ' + resolvedSymbol + ' in ' + elapsedMs + 'ms' +
+                                                    (failedMsgs.length ? (' (' + failedMsgs.length + ' skipped)') : ''),
+                                                    'text-buy'
+                                                );
+                                                if (typeof window.renderPositions === 'function') window.renderPositions();
+                                                safeToast('Parallel Burst ' + side + ': ' + filledTickets.length + '/' + plan.orders.length + ' on ' + resolvedSymbol + ' (' + elapsedMs + 'ms)');
+                                                lastPositionsRefreshAt = 0;
+                                                syncBrokerAccountAndPositions({ forceLog: false, source: 'Parallel Burst Sync' });
+                                            } else if (failedMsgs.length) {
+                                                safeLog('[EA BURST FAILED] ' + resolvedSymbol + ' — ' + failedMsgs[0], 'text-luminous');
+                                            }
+                                        });
+                                    });
                                 });
-                            });
-                        }).catch(function (symErr) {
-                            safeLog('[EA ERROR] Scan failed (' + rawSym + '): ' + ((symErr && symErr.message) || symErr), 'text-luminous');
                         });
+                    }).catch(function (symErr) {
+                        safeLog('[EA ERROR] Tick scan failed (' + rawSym + '): ' + ((symErr && symErr.message) || symErr), 'text-luminous');
                     });
                 });
-                return scanChain;
+
+                return Promise.allSettled(scanPromises);
             })
             .catch(function (err) {
                 var errCode = err && err.bridgeErrorCode;
@@ -1639,6 +1650,18 @@
             });
     }
 
+    // Hot-reload Web Worker interval when user changes Tick Scan Speed in Quotes (⋮)
+    window.addEventListener('piptrader:scalper-settings-changed', function () {
+        if (typeof eaRunning === 'undefined' || !eaRunning) return;
+        var nextMs = getConfiguredScanIntervalMs();
+        if (nextMs !== currentWorkerIntervalMs) {
+            startBackgroundEaScheduler(evaluateAndRunLiveRobotCycle, nextMs);
+            var statusText = document.getElementById('ea-status-text');
+            if (statusText) statusText.textContent = 'TURBO BURST LIVE (' + nextMs + 'ms)';
+            safeLog('[EA SPEED] Live tick scanner updated to ' + nextMs + 'ms.', 'text-luminous');
+        }
+    });
+
     window.startScalpingEA = function () {
         if (!adapter.isConnected()) {
             safeToast('Sign in to your MT5 account first');
@@ -1651,6 +1674,7 @@
         if (typeof connectedBroker !== 'undefined') connectedBroker = info.server || 'MT5';
         if (typeof connectedServer !== 'undefined') connectedServer = label;
 
+        var scanMs = getConfiguredScanIntervalMs();
         sessionStartEquity = latestAccountMetrics.equity || latestAccountMetrics.balance || Number((info && (info.equity || info.balance)) || 0);
         sessionTargetLocked = false;
         if (typeof eaRunning !== 'undefined') eaRunning = true;
@@ -1666,7 +1690,7 @@
         var statusText = document.getElementById('ea-status-text');
         if (statusText) {
             statusText.style.color = 'var(--red-400)';
-            statusText.textContent = 'BURST SCALPER LIVE (2.5s)';
+            statusText.textContent = 'TURBO BURST LIVE (' + scanMs + 'ms)';
         }
         var btn = document.getElementById('ea-toggle-btn');
         if (btn) {
@@ -1678,9 +1702,11 @@
 
         var scalperStore = window.PipTraderScalperSettings;
         var enabledPairs = scalperStore ? scalperStore.getEnabledSymbols() : ['XAUUSD'];
-        var gCfg = scalperStore ? scalperStore.getGlobal() : { burstCount: 4, lotSize: 0.01, sessionProfitTarget: '100' };
+        var gCfg = scalperStore ? scalperStore.getGlobal() : { burstCount: 5, lotSize: 0.01, maxOpenBasket: 10, burstCooldownSec: 5, sessionProfitTarget: '100' };
         lastLoggedWaitKey = '';
         lastResolvedSymbolDisplay = '';
+        backgroundContextFetchedAt = {};
+        lastPositionsRefreshAt = 0;
         stopBackgroundEaScheduler();
 
         adapter.getAvailableSymbols()
@@ -1693,14 +1719,16 @@
             .then(function () {
                 if (typeof eaRunning === 'undefined' || !eaRunning) return;
                 safeLog(
-                    '[EA STARTED] 2.5s Background Burst Worker active on ' + label +
-                    ' | Pairs: ' + enabledPairs.join(', ') + ' | ' + gCfg.burstCount + 'x Burst @ ' +
-                    gCfg.lotSize.toFixed(2) + ' lot | Target: ' + (scalperStore ? scalperStore.getTargetLabel(gCfg.sessionProfitTarget) : '+100%'),
+                    '[EA STARTED] ' + scanMs + 'ms Parallel Burst Worker active on ' + label +
+                    ' | Pairs: ' + enabledPairs.join(', ') + ' | ' + gCfg.burstCount + 'x Parallel @ ' +
+                    gCfg.lotSize.toFixed(2) + ' lot | Max ' + (gCfg.maxOpenBasket || 10) +
+                    ' | CD ' + (gCfg.burstCooldownSec || 5) + 's | Target: ' +
+                    (scalperStore ? scalperStore.getTargetLabel(gCfg.sessionProfitTarget) : '+100%'),
                     'text-luminous'
                 );
-                safeToast('PIP SCALPER AI Active (' + gCfg.burstCount + 'x Burst • 2.5s Worker)');
+                safeToast('PIP SCALPER AI Active (' + gCfg.burstCount + 'x Parallel • ' + scanMs + 'ms)');
                 evaluateAndRunLiveRobotCycle();
-                startBackgroundEaScheduler(evaluateAndRunLiveRobotCycle);
+                startBackgroundEaScheduler(evaluateAndRunLiveRobotCycle, scanMs);
             });
     };
 

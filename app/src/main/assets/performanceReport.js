@@ -401,12 +401,19 @@
                 '  <div style="width:54px; height:54px; border-radius:16px; background:var(--red-soft-bg); border:1px solid var(--red-soft-border); display:flex; align-items:center; justify-content:center; margin:0 auto 12px auto; color:var(--red-400); font-weight:900; font-size:20px;">%</div>',
                 '  <h2 style="font-size:17px; font-weight:800; margin:0 0 6px 0;">Elite Performance &amp; Trade Reports</h2>',
                 '  <p style="font-size:12.5px; color:var(--text-400); margin:0 0 16px 0; line-height:1.5;">Sign in with your Demo or Live MT5 account to unlock private Day, Week, Month, and Year analytics, graphs, and CSV exports.</p>',
-                '  <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">',
+                '  <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-bottom:10px;">',
                 '    <button type="button" onclick="openMt5LoginModal()" class="luminous-cta" style="padding:12px 20px; min-height:48px;">Login MT5 Account</button>',
                 '    <button type="button" onclick="loadDemoPresetAccount()" class="slate-btn" style="padding:12px 16px; min-height:48px;">Use Demo Account</button>',
                 '  </div>',
+                '  <button type="button" id="pt-elite-backtest-btn-guest" class="slate-btn" style="width:100%; min-height:46px; justify-content:center; border-color:var(--red-soft-border); font-size:12px; font-weight:800;">&#9201; Open Core Strategy Backtester</button>',
                 '</div>'
             ].join('');
+            var guestBtBtn = document.getElementById('pt-elite-backtest-btn-guest');
+            if (guestBtBtn) {
+                guestBtBtn.addEventListener('click', function () {
+                    if (typeof window.openCoreStrategyBacktester === 'function') window.openCoreStrategyBacktester('XAUUSD');
+                });
+            }
             return;
         }
 
@@ -454,10 +461,11 @@
             '    <button type="button" id="pt-report-refresh-btn" class="slate-btn" style="min-height:38px; padding:6px 11px; font-size:10.5px;">' + (isLoading ? 'Syncing...' : 'Refresh') + '</button>',
             '  </div>',
 
-            '  <div class="row-between" style="gap:8px; margin-bottom:12px;">',
+            '  <div class="row-between" style="gap:8px; margin-bottom:10px;">',
             '    <button type="button" id="pt-report-csv-btn" class="slate-btn" style="flex:1; min-height:46px; font-size:11.5px; font-weight:800; justify-content:center; border-color:var(--red-soft-border);">Download CSV Report</button>',
             '    <button type="button" id="pt-report-share-btn" class="luminous-cta" style="flex:1; min-height:46px; font-size:11.5px; font-weight:800;">Share Report</button>',
             '  </div>',
+            '  <button type="button" id="pt-elite-backtest-btn" class="slate-btn" style="width:100%; min-height:46px; margin-bottom:12px; justify-content:center; border-color:var(--red-soft-border); background:linear-gradient(90deg,rgba(255,10,60,0.14),rgba(255,84,112,0.08)); font-size:12px; font-weight:900; color:var(--text-primary);"><span style="color:var(--red-400);">&#9201;</span><span>Core Strategy Backtester (Test Parallel Bursts on Broker Candles)</span></button>',
 
             '  <div style="display:flex; gap:6px; margin-bottom:12px;">' + periodButtonsHtml + '</div>',
 
@@ -504,6 +512,18 @@
         if (csvBtn) csvBtn.addEventListener('click', downloadCsvReport);
         var shareBtn = document.getElementById('pt-report-share-btn');
         if (shareBtn) shareBtn.addEventListener('click', sharePerformanceReport);
+        var eliteBtBtn = document.getElementById('pt-elite-backtest-btn');
+        if (eliteBtBtn) {
+            eliteBtBtn.addEventListener('click', function () {
+                var st = window.PipTraderScalperSettings;
+                var pair = (st && st.getEnabledSymbols ? st.getEnabledSymbols()[0] : 'XAUUSD') || 'XAUUSD';
+                if (typeof window.openCoreStrategyBacktester === 'function') {
+                    window.openCoreStrategyBacktester(pair);
+                } else if (typeof window.openBacktestModal === 'function') {
+                    window.openBacktestModal(pair);
+                }
+            });
+        }
     }
 
     function refresh(forceRemote) {

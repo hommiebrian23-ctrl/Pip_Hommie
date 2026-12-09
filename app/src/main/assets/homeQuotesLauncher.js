@@ -27,7 +27,12 @@
         global: {
             lotSize: 0.01,
             autoScaleLot: false,
-            burstCount: 4,
+            burstCount: 5,
+            tickScanIntervalMs: 500,
+            maxOpenBasket: 10,
+            burstCooldownSec: 5,
+            tickSensitivity: 0.25,
+            aggressiveBothWays: false,
             sessionProfitTarget: '100',
             slPips: 20,
             tpPips: 40
@@ -66,8 +71,34 @@
 
     function clampBurst(v) {
         var n = Math.round(Number(v));
-        if (n === 3 || n === 4 || n === 5) return n;
-        return 4;
+        if (!isFinite(n) || n < 1) return 5;
+        return Math.max(1, Math.min(10, n));
+    }
+
+    function clampScanMs(v) {
+        var n = Math.round(Number(v));
+        if (n === 500 || n === 1000 || n === 2500) return n;
+        return 500;
+    }
+
+    function clampMaxBasket(v) {
+        var n = Math.round(Number(v));
+        if (n === 5 || n === 10 || n === 15 || n === 20) return n;
+        if (isFinite(n) && n >= 3 && n <= 20) return n;
+        return 10;
+    }
+
+    function clampCooldownSec(v) {
+        var n = Math.round(Number(v));
+        if (n === 2 || n === 5 || n === 15 || n === 30) return n;
+        if (isFinite(n) && n >= 2 && n <= 60) return n;
+        return 5;
+    }
+
+    function clampSensitivity(v) {
+        var n = Number(v);
+        if (!isFinite(n) || n < 0.12 || n > 0.75) return 0.25;
+        return Number(n.toFixed(2));
     }
 
     function sanitizeTarget(v) {
@@ -86,6 +117,11 @@
                 base.global.lotSize = clampLot(parsed.global.lotSize);
                 base.global.autoScaleLot = Boolean(parsed.global.autoScaleLot);
                 base.global.burstCount = clampBurst(parsed.global.burstCount);
+                base.global.tickScanIntervalMs = clampScanMs(parsed.global.tickScanIntervalMs);
+                base.global.maxOpenBasket = clampMaxBasket(parsed.global.maxOpenBasket);
+                base.global.burstCooldownSec = clampCooldownSec(parsed.global.burstCooldownSec);
+                base.global.tickSensitivity = clampSensitivity(parsed.global.tickSensitivity);
+                base.global.aggressiveBothWays = Boolean(parsed.global.aggressiveBothWays);
                 base.global.sessionProfitTarget = sanitizeTarget(parsed.global.sessionProfitTarget);
                 base.global.slPips = Math.max(5, Math.round(Number(parsed.global.slPips || 20)));
                 base.global.tpPips = Math.max(8, Math.round(Number(parsed.global.tpPips || 40)));
@@ -99,6 +135,10 @@
                             lotSize: s.lotSize != null && isFinite(Number(s.lotSize)) ? clampLot(s.lotSize) : null,
                             autoScaleLot: s.autoScaleLot !== undefined ? Boolean(s.autoScaleLot) : undefined,
                             burstCount: s.burstCount != null ? clampBurst(s.burstCount) : undefined,
+                            maxOpenBasket: s.maxOpenBasket != null ? clampMaxBasket(s.maxOpenBasket) : undefined,
+                            burstCooldownSec: s.burstCooldownSec != null ? clampCooldownSec(s.burstCooldownSec) : undefined,
+                            tickSensitivity: s.tickSensitivity != null ? clampSensitivity(s.tickSensitivity) : undefined,
+                            aggressiveBothWays: s.aggressiveBothWays !== undefined ? Boolean(s.aggressiveBothWays) : undefined,
                             sessionProfitTarget: s.sessionProfitTarget != null ? sanitizeTarget(s.sessionProfitTarget) : undefined,
                             slPips: Math.max(5, Math.round(Number(s.slPips || base.symbols[pair].slPips))),
                             tpPips: Math.max(8, Math.round(Number(s.tpPips || base.symbols[pair].tpPips)))
@@ -142,6 +182,11 @@
                 lotSize: s.lotSize != null ? clampLot(s.lotSize) : clampLot(g.lotSize),
                 autoScaleLot: s.autoScaleLot !== undefined ? Boolean(s.autoScaleLot) : Boolean(g.autoScaleLot),
                 burstCount: s.burstCount != null ? clampBurst(s.burstCount) : clampBurst(g.burstCount),
+                tickScanIntervalMs: clampScanMs(g.tickScanIntervalMs),
+                maxOpenBasket: s.maxOpenBasket != null ? clampMaxBasket(s.maxOpenBasket) : clampMaxBasket(g.maxOpenBasket),
+                burstCooldownSec: s.burstCooldownSec != null ? clampCooldownSec(s.burstCooldownSec) : clampCooldownSec(g.burstCooldownSec),
+                tickSensitivity: s.tickSensitivity != null ? clampSensitivity(s.tickSensitivity) : clampSensitivity(g.tickSensitivity),
+                aggressiveBothWays: s.aggressiveBothWays !== undefined ? Boolean(s.aggressiveBothWays) : Boolean(g.aggressiveBothWays),
                 sessionProfitTarget: s.sessionProfitTarget != null ? sanitizeTarget(s.sessionProfitTarget) : sanitizeTarget(g.sessionProfitTarget),
                 slPips: Math.max(5, Math.round(Number(s.slPips || g.slPips || 20))),
                 tpPips: Math.max(8, Math.round(Number(s.tpPips || g.tpPips || 40)))
@@ -157,6 +202,11 @@
             if (patch.lotSize !== undefined) all.global.lotSize = clampLot(patch.lotSize);
             if (patch.autoScaleLot !== undefined) all.global.autoScaleLot = Boolean(patch.autoScaleLot);
             if (patch.burstCount !== undefined) all.global.burstCount = clampBurst(patch.burstCount);
+            if (patch.tickScanIntervalMs !== undefined) all.global.tickScanIntervalMs = clampScanMs(patch.tickScanIntervalMs);
+            if (patch.maxOpenBasket !== undefined) all.global.maxOpenBasket = clampMaxBasket(patch.maxOpenBasket);
+            if (patch.burstCooldownSec !== undefined) all.global.burstCooldownSec = clampCooldownSec(patch.burstCooldownSec);
+            if (patch.tickSensitivity !== undefined) all.global.tickSensitivity = clampSensitivity(patch.tickSensitivity);
+            if (patch.aggressiveBothWays !== undefined) all.global.aggressiveBothWays = Boolean(patch.aggressiveBothWays);
             if (patch.sessionProfitTarget !== undefined) all.global.sessionProfitTarget = sanitizeTarget(patch.sessionProfitTarget);
             if (patch.slPips !== undefined) all.global.slPips = Math.max(5, Math.round(Number(patch.slPips)));
             if (patch.tpPips !== undefined) all.global.tpPips = Math.max(8, Math.round(Number(patch.tpPips)));
@@ -174,6 +224,25 @@
                 cur.burstCount = clampBurst(patch.burstCount);
                 all.global.burstCount = cur.burstCount;
             }
+            if (patch.tickScanIntervalMs !== undefined) {
+                all.global.tickScanIntervalMs = clampScanMs(patch.tickScanIntervalMs);
+            }
+            if (patch.maxOpenBasket !== undefined) {
+                cur.maxOpenBasket = clampMaxBasket(patch.maxOpenBasket);
+                all.global.maxOpenBasket = cur.maxOpenBasket;
+            }
+            if (patch.burstCooldownSec !== undefined) {
+                cur.burstCooldownSec = clampCooldownSec(patch.burstCooldownSec);
+                all.global.burstCooldownSec = cur.burstCooldownSec;
+            }
+            if (patch.tickSensitivity !== undefined) {
+                cur.tickSensitivity = clampSensitivity(patch.tickSensitivity);
+                all.global.tickSensitivity = cur.tickSensitivity;
+            }
+            if (patch.aggressiveBothWays !== undefined) {
+                cur.aggressiveBothWays = Boolean(patch.aggressiveBothWays);
+                all.global.aggressiveBothWays = cur.aggressiveBothWays;
+            }
             if (patch.sessionProfitTarget !== undefined) {
                 cur.sessionProfitTarget = sanitizeTarget(patch.sessionProfitTarget);
                 all.global.sessionProfitTarget = cur.sessionProfitTarget;
@@ -189,6 +258,12 @@
             if (s === '50') return '+50% Account';
             if (s === '100') return '+100% Double';
             return 'Unlimited';
+        },
+        getScanLabel: function (ms) {
+            var n = clampScanMs(ms);
+            if (n === 500) return '500ms Turbo';
+            if (n === 1000) return '1000ms Fast';
+            return '2500ms Normal';
         }
     };
     window.PipTraderScalperSettings = ScalperSettings;
@@ -413,7 +488,7 @@
             '  <div class="pt-robot-list-wrap">',
             '    <div class="pt-robot-list-hdr">',
             '      <span>ROBOT LIST:</span>',
-            '      <span style="font-size:10px; font-weight:700; color:#ff5470;">2.5s Burst Engine</span>',
+            '      <span style="font-size:10px; font-weight:700; color:#ff5470;">' + esc(ScalperSettings.getScanLabel(g.tickScanIntervalMs)) + ' &bull; ' + g.burstCount + 'x Parallel</span>',
             '    </div>',
             statusCardHtml,
             '  </div>',
@@ -622,7 +697,7 @@
                 '      <span style="font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:999px; background:' + (sCfg.enabled ? 'rgba(34,197,94,0.16)' : 'rgba(148,163,184,0.14)') + '; color:' + (sCfg.enabled ? '#4ade80' : '#94a3b8') + ';">' + (sCfg.enabled ? 'ACTIVE' : 'PAUSED') + '</span>',
                 '    </div>',
                 '    <div style="font-size:10.5px; color:#94a3b8; margin-top:2px;">' + esc(PAIR_NAMES[pair] || pair) + '</div>',
-                '    <div class="field-mono" style="font-size:10px; color:#ff6b81; margin-top:4px;">Lot ' + sCfg.lotSize.toFixed(2) + (sCfg.autoScaleLot ? ' (Auto)' : '') + ' &bull; ' + sCfg.burstCount + 'x Burst &bull; SL ' + sCfg.slPips + 'p</div>',
+                '    <div class="field-mono" style="font-size:10px; color:#ff6b81; margin-top:4px;">Lot ' + sCfg.lotSize.toFixed(2) + (sCfg.autoScaleLot ? ' (Auto)' : '') + ' &bull; ' + sCfg.burstCount + 'x Parallel &bull; Max ' + sCfg.maxOpenBasket + ' &bull; ' + sCfg.burstCooldownSec + 's CD</div>',
                 '  </div>',
                 '  <div style="text-align:right; flex-shrink:0;">',
                 '    <div class="field-mono" style="font-size:13px; font-weight:900; color:#4ade80;">' + esc(bid) + '</div>',
@@ -653,26 +728,35 @@
         overlay.className = 'pt-overlay-screen';
         overlay.innerHTML = [
             '<div style="display:flex; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid rgba(255,255,255,0.08); background:#090b10;">',
-            '  <div style="display:flex; align-items:center; gap:10px;">',
-            '    <button type="button" id="pt-quotes-back" style="width:42px; height:42px; border-radius:12px; border:1px solid #262e40; background:#111622; color:#fff; font-size:17px; font-weight:900; cursor:pointer;" aria-label="Close Quotes">&larr;</button>',
-            '    <div>',
+            '  <div style="display:flex; align-items:center; gap:10px; min-width:0;">',
+            '    <button type="button" id="pt-quotes-back" style="width:42px; height:42px; flex-shrink:0; border-radius:12px; border:1px solid #262e40; background:#111622; color:#fff; font-size:17px; font-weight:900; cursor:pointer;" aria-label="Close Quotes">&larr;</button>',
+            '    <div style="min-width:0;">',
             '      <div style="font-size:17px; font-weight:900; letter-spacing:0.02em;">Quotes</div>',
-            '      <div style="font-size:10.5px; color:#94a3b8;">' + (info.connected ? esc(info.server + ' (' + info.maskedLogin + ')') : 'Sign in to stream live broker Bid/Ask') + '</div>',
+            '      <div style="font-size:10.5px; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (info.connected ? esc(info.server + ' (' + info.maskedLogin + ')') : 'Sign in to stream live broker Bid/Ask') + '</div>',
             '    </div>',
             '  </div>',
-            '  <div style="display:flex; align-items:center; gap:8px;">',
+            '  <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">',
+            '    <button type="button" id="pt-quotes-backtest-btn" style="min-height:44px; padding:0 12px; border-radius:12px; border:1px solid rgba(255,42,60,0.5); background:linear-gradient(90deg,rgba(255,10,60,0.22),rgba(255,84,112,0.16)); color:#fff; font-size:11.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; gap:5px;" aria-label="Open Core Strategy Backtester">&#9201; Backtest</button>',
             '    <button type="button" id="pt-quotes-global-kebab" class="pt-kebab-btn" style="border-color:rgba(255,42,60,0.45); background:rgba(255,42,60,0.14); color:#ff5470;" aria-label="Global Scalper Lot Settings">&#8942;</button>',
             '  </div>',
             '</div>',
             '<div style="padding:12px 16px 6px; display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11px; color:#94a3b8;">',
-            '  <span>Tap <strong style="color:#fff;">&#8942;</strong> on any symbol to set Lot Size, Burst (3–5) &amp; Target</span>',
-            '  <span id="pt-quotes-summary-pill" style="font-size:10px; font-weight:800; padding:3px 8px; border-radius:999px; background:rgba(255,42,60,0.16); color:#ff6b81; white-space:nowrap;">' + g.burstCount + 'x &bull; ' + esc(ScalperSettings.getTargetLabel(g.sessionProfitTarget)) + '</span>',
+            '  <span>Tap <strong style="color:#fff;">&#8942;</strong> on any symbol for Lot, Parallel Burst (3–10) &amp; Speed</span>',
+            '  <span id="pt-quotes-summary-pill" style="font-size:10px; font-weight:800; padding:3px 8px; border-radius:999px; background:rgba(255,42,60,0.16); color:#ff6b81; white-space:nowrap;">' + g.burstCount + 'x &bull; ' + g.tickScanIntervalMs + 'ms</span>',
             '</div>',
             '<div id="pt-quotes-list" style="flex:1; overflow-y:auto; padding:10px 16px 24px; display:flex; flex-direction:column; gap:10px;"></div>'
         ].join('');
 
         document.body.appendChild(overlay);
         document.getElementById('pt-quotes-back').addEventListener('click', closeQuotes);
+        document.getElementById('pt-quotes-backtest-btn').addEventListener('click', function () {
+            var activePairs = ScalperSettings.getEnabledSymbols();
+            if (typeof window.openCoreStrategyBacktester === 'function') {
+                window.openCoreStrategyBacktester(activePairs[0] || 'XAUUSD');
+            } else if (typeof window.openBacktestModal === 'function') {
+                window.openBacktestModal();
+            }
+        });
         document.getElementById('pt-quotes-global-kebab').addEventListener('click', function () {
             openSettingsSheet(null);
         });
@@ -705,6 +789,11 @@
         var draftLot = cur.lotSize;
         var draftAutoScale = Boolean(cur.autoScaleLot);
         var draftBurst = cur.burstCount;
+        var draftScanMs = cur.tickScanIntervalMs || 500;
+        var draftMaxBasket = cur.maxOpenBasket || 10;
+        var draftCooldownSec = cur.burstCooldownSec || 5;
+        var draftSensitivity = cur.tickSensitivity || 0.25;
+        var draftAggressive = Boolean(cur.aggressiveBothWays);
         var draftTarget = cur.sessionProfitTarget;
         var draftSl = cur.slPips;
         var draftTp = cur.tpPips;
@@ -723,8 +812,35 @@
             return '<button type="button" class="pt-chip-btn' + (active ? ' active' : '') + '" data-lot-preset="' + p.toFixed(2) + '">' + p.toFixed(2) + '</button>';
         }).join('');
 
-        var burstHtml = [3, 4, 5].map(function (n) {
-            return '<button type="button" class="pt-chip-btn' + (draftBurst === n ? ' active' : '') + '" data-burst-val="' + n + '">' + n + ' Trades</button>';
+        var burstHtml = [3, 5, 8, 10].map(function (n) {
+            return '<button type="button" class="pt-chip-btn' + (draftBurst === n ? ' active' : '') + '" data-burst-val="' + n + '">' + n + 'x</button>';
+        }).join('');
+
+        var scanOpts = [
+            { ms: 500, lbl: '500ms Turbo' },
+            { ms: 1000, lbl: '1000ms Fast' },
+            { ms: 2500, lbl: '2500ms Norm' }
+        ];
+        var scanHtml = scanOpts.map(function (o) {
+            return '<button type="button" class="pt-chip-btn' + (draftScanMs === o.ms ? ' active' : '') + '" data-scan-ms="' + o.ms + '" style="font-size:10.5px;">' + o.lbl + '</button>';
+        }).join('');
+
+        var basketHtml = [5, 10, 15, 20].map(function (n) {
+            return '<button type="button" class="pt-chip-btn' + (draftMaxBasket === n ? ' active' : '') + '" data-max-basket="' + n + '">' + n + ' Max</button>';
+        }).join('');
+
+        var cooldownHtml = [2, 5, 15, 30].map(function (s) {
+            return '<button type="button" class="pt-chip-btn' + (draftCooldownSec === s ? ' active' : '') + '" data-cooldown-sec="' + s + '">' + s + 's</button>';
+        }).join('');
+
+        var sensOpts = [
+            { v: 0.18, lbl: '0.18x Hyper' },
+            { v: 0.25, lbl: '0.25x Std' },
+            { v: 0.35, lbl: '0.35x Filter' }
+        ];
+        var sensHtml = sensOpts.map(function (o) {
+            var active = Math.abs(draftSensitivity - o.v) < 0.02;
+            return '<button type="button" class="pt-chip-btn' + (active ? ' active' : '') + '" data-sens-val="' + o.v + '" style="font-size:10.5px;">' + o.lbl + '</button>';
         }).join('');
 
         var targetOpts = [
@@ -741,7 +857,7 @@
                 '<label style="display:flex; align-items:center; justify-content:space-between; background:#090c12; border:1px solid #262e40; border-radius:13px; padding:11px 12px; margin-bottom:12px; cursor:pointer;">',
                 '  <div>',
                 '    <div style="font-size:12.5px; font-weight:800; color:#fff;">Active Symbol Toggle</div>',
-                '    <div style="font-size:10.5px; color:#94a3b8;">Allow burst scalper to open trades on ' + esc(resolveBrokerCode(settingsModalSymbol)) + '</div>',
+                '    <div style="font-size:10.5px; color:#94a3b8;">Allow parallel burst scalper on ' + esc(resolveBrokerCode(settingsModalSymbol)) + '</div>',
                 '  </div>',
                 '  <input type="checkbox" id="pt-set-enabled" ' + (draftEnabled ? 'checked' : '') + ' style="width:20px; height:20px; accent-color:#FF2A3C;">',
                 '</label>'
@@ -753,7 +869,7 @@
             '  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:14px;">',
             '    <div>',
             '      <div style="font-size:15px; font-weight:900;">' + esc(titleText) + '</div>',
-            '      <div style="font-size:10.5px; color:#94a3b8;">Saved locally &bull; Applied immediately to background 2.5s burst engine</div>',
+            '      <div style="font-size:10.5px; color:#94a3b8;">Applied live to sub-second parallel burst engine &amp; backtester</div>',
             '    </div>',
             '    <button type="button" id="pt-set-close" style="width:36px; height:36px; border-radius:999px; border:1px solid #334155; background:#1e293b; color:#fff; font-weight:800; cursor:pointer;">✕</button>',
             '  </div>',
@@ -773,24 +889,44 @@
             '    </label>',
             '  </div>',
 
-            '  <div style="font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#94a3b8; margin-bottom:6px;">Trades per Signal (Burst Count)</div>',
+            '  <div style="font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#94a3b8; margin-bottom:6px;">Orders per Burst (Parallel)</div>',
             '  <div style="display:flex; gap:6px; margin-bottom:12px;">' + burstHtml + '</div>',
+
+            '  <div style="font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#94a3b8; margin-bottom:6px;">Tick Scan Interval</div>',
+            '  <div style="display:flex; gap:6px; margin-bottom:12px;">' + scanHtml + '</div>',
+
+            '  <div style="font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#94a3b8; margin-bottom:6px;">Max Open Basket Positions</div>',
+            '  <div style="display:flex; gap:6px; margin-bottom:12px;">' + basketHtml + '</div>',
+
+            '  <div style="font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#94a3b8; margin-bottom:6px;">Burst Cooldown (Fast Re-Entry)</div>',
+            '  <div style="display:flex; gap:6px; margin-bottom:12px;">' + cooldownHtml + '</div>',
+
+            '  <div style="font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#94a3b8; margin-bottom:6px;">Tick Impulse Sensitivity (M1 ATR)</div>',
+            '  <div style="display:flex; gap:6px; margin-bottom:10px;">' + sensHtml + '</div>',
+
+            '  <label style="display:flex; align-items:center; justify-content:space-between; background:#090c12; border:1px solid #262e40; border-radius:13px; padding:10px 12px; margin-bottom:12px; cursor:pointer;">',
+            '    <div style="padding-right:8px;">',
+            '      <div style="font-size:12px; font-weight:800; color:#fff;">Aggressive Both-Ways Scalper</div>',
+            '      <div style="font-size:10px; color:#94a3b8;">Fire bursts on strong M1 tick reversals even against M5 bias</div>',
+            '    </div>',
+            '    <input type="checkbox" id="pt-set-aggressive" ' + (draftAggressive ? 'checked' : '') + ' style="width:20px; height:20px; accent-color:#FF2A3C; flex-shrink:0;">',
+            '  </label>',
 
             '  <div style="font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#94a3b8; margin-bottom:6px;">Session Profit Target (Auto-Pause &amp; Lock)</div>',
             '  <div style="display:flex; gap:6px; margin-bottom:12px;">' + targetHtml + '</div>',
 
             '  <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px;">',
             '    <div style="background:#090c12; border:1px solid #262e40; border-radius:12px; padding:8px 11px;">',
-            '      <div style="font-size:9.5px; color:#94a3b8; font-weight:700; text-transform:uppercase;">Stop-Loss (Pips)</div>',
+            '      <div style="font-size:9.5px; color:#94a3b8; font-weight:700; text-transform:uppercase;">Stop-Loss Floor (Pips)</div>',
             '      <input type="number" id="pt-set-sl" min="5" max="500" step="1" value="' + draftSl + '" style="width:100%; background:transparent; border:none; outline:none; color:#fff; font-size:14px; font-weight:800; font-family:ui-monospace,monospace;">',
             '    </div>',
             '    <div style="background:#090c12; border:1px solid #262e40; border-radius:12px; padding:8px 11px;">',
-            '      <div style="font-size:9.5px; color:#94a3b8; font-weight:700; text-transform:uppercase;">Take-Profit (Pips)</div>',
+            '      <div style="font-size:9.5px; color:#94a3b8; font-weight:700; text-transform:uppercase;">Take-Profit Ref (Pips)</div>',
             '      <input type="number" id="pt-set-tp" min="8" max="1000" step="1" value="' + draftTp + '" style="width:100%; background:transparent; border:none; outline:none; color:#fff; font-size:14px; font-weight:800; font-family:ui-monospace,monospace;">',
             '    </div>',
             '  </div>',
 
-            '  <button type="button" id="pt-set-save" class="luminous-cta" style="width:100%; min-height:48px; font-size:13px;">Save Lot &amp; Burst Settings</button>',
+            '  <button type="button" id="pt-set-save" class="luminous-cta" style="width:100%; min-height:48px; font-size:13px;">Save Turbo Burst Settings</button>',
             '</div>'
         ].join('');
 
@@ -814,6 +950,34 @@
                 btn.classList.add('active');
             });
         });
+        host.querySelectorAll('[data-scan-ms]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                draftScanMs = clampScanMs(btn.getAttribute('data-scan-ms'));
+                host.querySelectorAll('[data-scan-ms]').forEach(function (b) { b.classList.remove('active'); });
+                btn.classList.add('active');
+            });
+        });
+        host.querySelectorAll('[data-max-basket]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                draftMaxBasket = clampMaxBasket(btn.getAttribute('data-max-basket'));
+                host.querySelectorAll('[data-max-basket]').forEach(function (b) { b.classList.remove('active'); });
+                btn.classList.add('active');
+            });
+        });
+        host.querySelectorAll('[data-cooldown-sec]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                draftCooldownSec = clampCooldownSec(btn.getAttribute('data-cooldown-sec'));
+                host.querySelectorAll('[data-cooldown-sec]').forEach(function (b) { b.classList.remove('active'); });
+                btn.classList.add('active');
+            });
+        });
+        host.querySelectorAll('[data-sens-val]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                draftSensitivity = clampSensitivity(btn.getAttribute('data-sens-val'));
+                host.querySelectorAll('[data-sens-val]').forEach(function (b) { b.classList.remove('active'); });
+                btn.classList.add('active');
+            });
+        });
         host.querySelectorAll('[data-target-val]').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 draftTarget = sanitizeTarget(btn.getAttribute('data-target-val'));
@@ -825,42 +989,42 @@
         document.getElementById('pt-set-save').addEventListener('click', function () {
             var finalLot = clampLot(lotInp.value);
             var finalAuto = Boolean(document.getElementById('pt-set-autoscale').checked);
+            var finalAggressive = Boolean(document.getElementById('pt-set-aggressive').checked);
             var finalSl = Math.max(5, Math.round(Number(document.getElementById('pt-set-sl').value || 20)));
             var finalTp = Math.max(8, Math.round(Number(document.getElementById('pt-set-tp').value || 40)));
 
+            var payload = {
+                lotSize: finalLot,
+                autoScaleLot: finalAuto,
+                burstCount: draftBurst,
+                tickScanIntervalMs: draftScanMs,
+                maxOpenBasket: draftMaxBasket,
+                burstCooldownSec: draftCooldownSec,
+                tickSensitivity: draftSensitivity,
+                aggressiveBothWays: finalAggressive,
+                sessionProfitTarget: draftTarget,
+                slPips: finalSl,
+                tpPips: finalTp
+            };
+
             if (settingsModalSymbol) {
                 var enEl = document.getElementById('pt-set-enabled');
-                ScalperSettings.updateSymbol(settingsModalSymbol, {
-                    enabled: enEl ? Boolean(enEl.checked) : true,
-                    lotSize: finalLot,
-                    autoScaleLot: finalAuto,
-                    burstCount: draftBurst,
-                    sessionProfitTarget: draftTarget,
-                    slPips: finalSl,
-                    tpPips: finalTp
-                });
+                payload.enabled = enEl ? Boolean(enEl.checked) : true;
+                ScalperSettings.updateSymbol(settingsModalSymbol, payload);
             } else {
-                ScalperSettings.updateGlobal({
-                    lotSize: finalLot,
-                    autoScaleLot: finalAuto,
-                    burstCount: draftBurst,
-                    sessionProfitTarget: draftTarget,
-                    slPips: finalSl,
-                    tpPips: finalTp
-                });
+                ScalperSettings.updateGlobal(payload);
             }
 
-            // Keep Auto MT5 lot input synced for convenience
             var eaLot = document.getElementById('ea-lot');
             if (eaLot) eaLot.value = finalLot.toFixed(2);
             var summaryPill = document.getElementById('pt-quotes-summary-pill');
-            if (summaryPill) summaryPill.textContent = draftBurst + 'x • ' + ScalperSettings.getTargetLabel(draftTarget);
+            if (summaryPill) summaryPill.textContent = draftBurst + 'x • ' + draftScanMs + 'ms';
 
             closeSettingsSheet();
             renderQuotesRows();
             renderHome();
             if (typeof window.showToast === 'function') {
-                window.showToast('Saved: ' + finalLot.toFixed(2) + ' lot • ' + draftBurst + 'x Burst • ' + ScalperSettings.getTargetLabel(draftTarget));
+                window.showToast('Saved: ' + finalLot.toFixed(2) + ' lot • ' + draftBurst + 'x Parallel • ' + draftScanMs + 'ms • ' + draftCooldownSec + 's CD');
             }
         });
     }

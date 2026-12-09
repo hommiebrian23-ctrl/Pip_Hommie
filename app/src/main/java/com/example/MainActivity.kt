@@ -479,6 +479,7 @@ private fun PipTraderWebHostScreen(
                         val (assetName, mimeType) = when (path) {
                             "/appConfig.js" -> "appConfig.js" to "application/javascript"
                             "/brokerAdapter.js" -> "brokerAdapter.js" to "application/javascript"
+                            "/pipScalperCore.js" -> "pipScalperCore.js" to "application/javascript"
                             "/apiVaultManager.js" -> "apiVaultManager.js" to "application/javascript"
                             "/backtestEngine.js" -> "backtestEngine.js" to "application/javascript"
                             "/performanceReport.js" -> "performanceReport.js" to "application/javascript"
