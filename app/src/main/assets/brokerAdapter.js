@@ -123,18 +123,29 @@
         return undefined;
     }
 
-    // Canonical symbol normalizer (handles XAUUSD, XAUUSD.m, XAU_USD, GOLD, etc.)
+    // Canonical symbol normalizer (handles XAUUSD, XAUUSD.m, XAUUSDm, GBPJPY.m, BTCUSD.m, EURUSD.m, GOLD, etc.)
     function canonicalizeSymbol(code, displayName) {
-        var raw = String(code || '').toUpperCase().replace(/^FRX|^CRY|^WLDAU/g, '');
-        var cleaned = raw.replace(/[^A-Z0-9]/g, '');
+        var baseRaw = String(code || '').split('(')[0].trim().toUpperCase().replace(/^FRX|^CRY|^WLDAU/g, '');
+        // Strip dotted/underscore broker suffixes like .m, .pro, .raw, .ecn, _SB
+        var stripped = baseRaw.replace(/[._-](?:M|PRO|RAW|ECN|STD|CENT|MICRO|SB|I|C|Z|X)$/i, '');
+        var cleaned = stripped.replace(/[^A-Z0-9]/g, '');
+        // Also strip trailing lowercase/uppercase broker suffix 'M' or 'C' on 7-char FX/Metal/Crypto roots (e.g. XAUUSDM -> XAUUSD)
+        if (/^[A-Z]{6}[MC]$/.test(cleaned)) {
+            cleaned = cleaned.slice(0, 6);
+        }
         var nameUpper = String(displayName || '').toUpperCase();
         if (cleaned.indexOf('XAU') !== -1 || nameUpper.indexOf('GOLD') !== -1) return 'XAUUSD';
         if (cleaned.indexOf('XAG') !== -1 || nameUpper.indexOf('SILVER') !== -1) return 'XAGUSD';
         if (cleaned.indexOf('EURUSD') !== -1) return 'EURUSD';
+        if (cleaned.indexOf('GBPJPY') !== -1) return 'GBPJPY';
         if (cleaned.indexOf('GBPUSD') !== -1) return 'GBPUSD';
         if (cleaned.indexOf('USDJPY') !== -1) return 'USDJPY';
-        if (cleaned.indexOf('BTC') !== -1) return 'BTCUSD';
-        if (cleaned.indexOf('ETH') !== -1) return 'ETHUSD';
+        if (cleaned.indexOf('EURJPY') !== -1) return 'EURJPY';
+        if (cleaned.indexOf('AUDUSD') !== -1) return 'AUDUSD';
+        if (cleaned.indexOf('USDCAD') !== -1) return 'USDCAD';
+        if (cleaned.indexOf('USDCHF') !== -1) return 'USDCHF';
+        if (cleaned.indexOf('BTC') !== -1 || nameUpper.indexOf('BITCOIN') !== -1) return 'BTCUSD';
+        if (cleaned.indexOf('ETH') !== -1 || nameUpper.indexOf('ETHEREUM') !== -1) return 'ETHUSD';
         if (cleaned.indexOf('US30') !== -1 || nameUpper.indexOf('WALL STREET') !== -1 || nameUpper.indexOf('DOW') !== -1) return 'US30';
         if (cleaned.indexOf('NAS100') !== -1 || cleaned.indexOf('US100') !== -1 || cleaned.indexOf('USTEC') !== -1) return 'NAS100';
         if (cleaned === 'R75' || cleaned === '1HZ75V' || nameUpper.indexOf('VOLATILITY 75') !== -1) return 'V75';
@@ -156,16 +167,20 @@
         return 'Forex';
     }
 
+    function isGoldSymbol(code) {
+        var u = String(code || '').toUpperCase();
+        return u.indexOf('XAU') !== -1 || u.indexOf('GOLD') !== -1;
+    }
+
     function inferDecimalsAndPip(code, bid) {
         var u = String(code || '').toUpperCase();
-        if (u.indexOf('JPY') !== -1) return { decimals: 3, pipSize: 0.01 };
-        if (u.indexOf('XAU') !== -1 || u.indexOf('GOLD') !== -1) return { decimals: 2, pipSize: 0.1 };
-        if (u.indexOf('XAG') !== -1 || u.indexOf('SILVER') !== -1) return { decimals: 3, pipSize: 0.01 };
+        if (isGoldSymbol(u)) return { decimals: 2, pipSize: 0.1 };
         if (u.indexOf('BTC') !== -1 || u.indexOf('ETH') !== -1 || u.indexOf('US30') !== -1 || u.indexOf('NAS') !== -1 || u.indexOf('R_') !== -1 || u.indexOf('OIL') !== -1 || u.indexOf('WTI') !== -1 || u.indexOf('BRENT') !== -1) {
             return { decimals: 2, pipSize: 1.0 };
         }
-        if (bid && bid < 5) return { decimals: 5, pipSize: 0.0001 };
-        return { decimals: 2, pipSize: 0.1 };
+        if (u.indexOf('JPY') !== -1) return { decimals: 3, pipSize: 0.01 };
+        if (u.indexOf('XAG') !== -1 || u.indexOf('SILVER') !== -1) return { decimals: 3, pipSize: 0.01 };
+        return { decimals: 5, pipSize: 0.0001 };
     }
 
     function normalizeCandles(rawList) {
@@ -295,6 +310,145 @@
         };
     }
 
+    // Multi-Timeframe Scalping Engine:
+    // - Higher-timeframe bias: M5 EMA(20) vs EMA(50)
+    // - Entry trigger: Latest closed M1 candle pullback/rejection wick or engulfing close across M1 EMA(9)
+    function evaluateMultiTimeframeScalpSignal(m1Candles, m5Candles) {
+        var m1List = Array.isArray(m1Candles) ? m1Candles : [];
+        var m5List = Array.isArray(m5Candles) ? m5Candles : [];
+
+        if (m5List.length < 22) {
+            return {
+                signal: 'WAIT',
+                m5Bias: 'NEUTRAL',
+                triggerType: 'NONE',
+                reason: 'Waiting for M5 candles (received ' + m5List.length + ', need >= 22)',
+                m5Ema20: null,
+                m5Ema50: null,
+                m1Ema9: null,
+                lastM1Close: m1List.length ? m1List[m1List.length - 1].close : null,
+                lastM1Time: m1List.length ? m1List[m1List.length - 1].time : 0
+            };
+        }
+        if (m1List.length < 12) {
+            return {
+                signal: 'WAIT',
+                m5Bias: 'NEUTRAL',
+                triggerType: 'NONE',
+                reason: 'Waiting for M1 candles (received ' + m1List.length + ', need >= 12)',
+                m5Ema20: null,
+                m5Ema50: null,
+                m1Ema9: null,
+                lastM1Close: m1List.length ? m1List[m1List.length - 1].close : null,
+                lastM1Time: m1List.length ? m1List[m1List.length - 1].time : 0
+            };
+        }
+
+        var m5Closes = m5List.map(function (c) { return c.close; });
+        var m5Ema20Series = computeEmaSeries(m5Closes, 20);
+        var m5Ema50Series = computeEmaSeries(m5Closes, 50);
+        var m5Idx = m5List.length >= 2 ? m5List.length - 2 : m5List.length - 1;
+        var m5Ema20 = m5Ema20Series[m5Idx];
+        var m5Ema50 = m5Ema50Series[m5Idx];
+        var m5Bias = m5Ema20 > m5Ema50 ? 'BULLISH' : (m5Ema20 < m5Ema50 ? 'BEARISH' : 'NEUTRAL');
+
+        var m1Closes = m1List.map(function (c) { return c.close; });
+        var m1Ema9Series = computeEmaSeries(m1Closes, 9);
+        var idx = m1List.length - 2; // latest closed M1 candle
+        var c = m1List[idx];
+        var prev = m1List[idx - 1];
+        var m1Ema9 = m1Ema9Series[idx];
+
+        var body = Math.abs(c.close - c.open);
+        var range = Math.max(c.high - c.low, 1e-9);
+        var lowerWick = Math.min(c.open, c.close) - c.low;
+        var upperWick = c.high - Math.max(c.open, c.close);
+
+        var bullPullbackWick =
+            c.close > m1Ema9 &&
+            c.close >= c.open &&
+            (c.low <= m1Ema9 || (prev && prev.low <= m1Ema9)) &&
+            lowerWick >= Math.max(body * 0.6, range * 0.25) &&
+            lowerWick > upperWick;
+
+        var bullRejectionWick =
+            c.close > m1Ema9 &&
+            lowerWick >= Math.max(body * 1.25, range * 0.42) &&
+            lowerWick > upperWick * 1.3;
+
+        var bullEngulfing =
+            prev &&
+            prev.close < prev.open &&
+            c.close > c.open &&
+            c.close > m1Ema9 &&
+            c.close >= prev.open &&
+            c.open <= prev.close;
+
+        var bearPullbackWick =
+            c.close < m1Ema9 &&
+            c.close <= c.open &&
+            (c.high >= m1Ema9 || (prev && prev.high >= m1Ema9)) &&
+            upperWick >= Math.max(body * 0.6, range * 0.25) &&
+            upperWick > lowerWick;
+
+        var bearRejectionWick =
+            c.close < m1Ema9 &&
+            upperWick >= Math.max(body * 1.25, range * 0.42) &&
+            upperWick > lowerWick * 1.3;
+
+        var bearEngulfing =
+            prev &&
+            prev.close > prev.open &&
+            c.close < c.open &&
+            c.close < m1Ema9 &&
+            c.close <= prev.open &&
+            c.open >= prev.close;
+
+        var signal = 'WAIT';
+        var triggerType = 'NONE';
+        var reason = '';
+
+        if (m5Bias === 'BULLISH') {
+            if (bullEngulfing) {
+                signal = 'BUY';
+                triggerType = 'BULLISH_ENGULFING';
+                reason = 'M5 Bullish (EMA20 > EMA50) + M1 bullish engulfing close above EMA9';
+            } else if (bullPullbackWick || bullRejectionWick) {
+                signal = 'BUY';
+                triggerType = 'BULLISH_REJECTION_WICK';
+                reason = 'M5 Bullish (EMA20 > EMA50) + M1 pullback/rejection wick close above EMA9';
+            } else {
+                reason = 'M5 Bullish (EMA20 > EMA50), waiting for M1 pullback/rejection wick or engulfing above EMA9';
+            }
+        } else if (m5Bias === 'BEARISH') {
+            if (bearEngulfing) {
+                signal = 'SELL';
+                triggerType = 'BEARISH_ENGULFING';
+                reason = 'M5 Bearish (EMA20 < EMA50) + M1 bearish engulfing close below EMA9';
+            } else if (bearPullbackWick || bearRejectionWick) {
+                signal = 'SELL';
+                triggerType = 'BEARISH_REJECTION_WICK';
+                reason = 'M5 Bearish (EMA20 < EMA50) + M1 rejection wick close below EMA9';
+            } else {
+                reason = 'M5 Bearish (EMA20 < EMA50), waiting for M1 rejection wick or engulfing below EMA9';
+            }
+        } else {
+            reason = 'M5 Neutral (EMA20 == EMA50), waiting for directional bias';
+        }
+
+        return {
+            signal: signal,
+            m5Bias: m5Bias,
+            triggerType: triggerType,
+            reason: reason,
+            m5Ema20: Number(m5Ema20.toFixed(5)),
+            m5Ema50: Number(m5Ema50.toFixed(5)),
+            m1Ema9: Number(m1Ema9.toFixed(5)),
+            lastM1Close: c.close,
+            lastM1Time: c.time
+        };
+    }
+
     // =========================================================================
     // TICKERALL CLOUDFLARE WORKER PROXY PROVIDER (ACTIVE PROVIDER)
     // =========================================================================
@@ -356,6 +510,14 @@
                 'Broker Account Not Hot (HTTP 409)',
                 info.detail || 'BROKER_ACCOUNT_NOT_HOT: Your MT5 broker session is not active/hot in TickerAll. Warm up or reconnect the account in TickerAll and retry.',
                 409
+            );
+        }
+        if (combinedUpper.indexOf('BROKER_REJECTED') !== -1 || combinedUpper.indexOf('INVALID_STOPS') !== -1 || combinedUpper.indexOf('TRADE_RETCODE') !== -1) {
+            return createClassifiedError(
+                'BROKER_REJECTED',
+                'BROKER_REJECTED (HTTP ' + status + ')',
+                info.detail || info.rawText || 'Order rejected by MT5 broker.',
+                status
             );
         }
         if (status === 401 || status === 403) {
@@ -762,8 +924,9 @@
                     return Promise.reject(e);
                 }
                 var sym = String(symbolCode || '').trim();
-                var primaryPath = '/v1/accounts/' + encodeURIComponent(accId) + '/quotes/' + encodeURIComponent(sym);
-                var fallbackPath = '/v1/accounts/' + encodeURIComponent(accId) + '/quotes?symbol=' + encodeURIComponent(sym);
+                var primaryPath = '/v1/accounts/' + encodeURIComponent(accId) + '/symbols/' + encodeURIComponent(sym) + '/quote';
+                var fallbackPath1 = '/v1/accounts/' + encodeURIComponent(accId) + '/quotes/' + encodeURIComponent(sym);
+                var fallbackPath2 = '/v1/accounts/' + encodeURIComponent(accId) + '/quotes?symbol=' + encodeURIComponent(sym);
 
                 function parseTickBody(res) {
                     var data = parseJsonSafe(res.text) || {};
@@ -791,6 +954,7 @@
                         ask: ask,
                         spread: spread,
                         decimals: meta.decimals,
+                        pipSize: meta.pipSize,
                         timestamp: ts
                     };
                 }
@@ -798,11 +962,17 @@
                 return proxyGet(primaryPath).then(function (res) {
                     if (res.ok) return parseTickBody(res);
                     if (res.status === 404 || res.status === 405) {
-                        return proxyGet(fallbackPath).then(function (res2) {
-                            if (!res2.ok) {
-                                throw classifyHttpFailure('GET ' + fallbackPath, res2);
+                        return proxyGet(fallbackPath1).then(function (res2) {
+                            if (res2.ok) return parseTickBody(res2);
+                            if (res2.status === 404 || res2.status === 405) {
+                                return proxyGet(fallbackPath2).then(function (res3) {
+                                    if (!res3.ok) {
+                                        throw classifyHttpFailure('GET ' + fallbackPath2, res3);
+                                    }
+                                    return parseTickBody(res3);
+                                });
                             }
-                            return parseTickBody(res2);
+                            throw classifyHttpFailure('GET ' + fallbackPath1, res2);
                         });
                     }
                     throw classifyHttpFailure('GET ' + primaryPath, res);
@@ -1174,11 +1344,42 @@
         },
 
         resolveSymbol: function (codeOrCanonical) {
-            if (!availableSymbols.length) return null;
-            var exact = availableSymbols.find(function (s) { return s.code === codeOrCanonical; });
+            var rawInput = String(codeOrCanonical || '').trim();
+            if (!rawInput || !availableSymbols.length) return null;
+            var rawUpper = rawInput.toUpperCase();
+
+            // 1. Exact case-insensitive match
+            var exact = availableSymbols.find(function (s) {
+                return String(s.code || '').toUpperCase() === rawUpper;
+            });
             if (exact) return exact;
-            var targetCanon = canonicalizeSymbol(codeOrCanonical, codeOrCanonical);
-            return availableSymbols.find(function (s) { return s.canonicalKey === targetCanon; }) || availableSymbols[0];
+
+            // 2. Canonical symbol match (e.g. XAUUSD -> XAUUSD.m, GBPJPY -> GBPJPY.m, BTCUSD -> BTCUSD.m)
+            var targetCanon = canonicalizeSymbol(rawInput, rawInput);
+            var canonMatches = availableSymbols.filter(function (s) {
+                return s.canonicalKey === targetCanon;
+            });
+            if (canonMatches.length) {
+                canonMatches.sort(function (a, b) {
+                    var aCode = String(a.code || '').toUpperCase();
+                    var bCode = String(b.code || '').toUpperCase();
+                    var aStarts = aCode.indexOf(targetCanon) === 0 ? 0 : 1;
+                    var bStarts = bCode.indexOf(targetCanon) === 0 ? 0 : 1;
+                    if (aStarts !== bStarts) return aStarts - bStarts;
+                    return aCode.length - bCode.length;
+                });
+                return canonMatches[0];
+            }
+
+            // 3. Prefix match on stripped alphanumeric base
+            var cleanReq = rawUpper.split('(')[0].replace(/[^A-Z0-9]/g, '');
+            if (cleanReq) {
+                var prefixMatch = availableSymbols.find(function (s) {
+                    return String(s.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').indexOf(cleanReq) === 0;
+                });
+                if (prefixMatch) return prefixMatch;
+            }
+            return null;
         },
 
         getLatestQuote: function (symbolCode) {
@@ -1192,6 +1393,7 @@
             var symInfo = adapter.resolveSymbol(symbolCode);
             var exactCode = symInfo ? symInfo.code : symbolCode;
             return activeProvider.getTick(exactCode).then(function (tick) {
+                latestQuotes[exactCode] = tick;
                 latestQuotes[tick.symbol] = tick;
                 return tick;
             });
@@ -1209,6 +1411,13 @@
         evaluateRobotSignal: function (candles) {
             return evaluateRobotSignalFromCandles(candles);
         },
+
+        evaluateScalpSignal: function (m1Candles, m5Candles) {
+            return evaluateMultiTimeframeScalpSignal(m1Candles, m5Candles);
+        },
+
+        inferDecimalsAndPip: inferDecimalsAndPip,
+        isGoldSymbol: isGoldSymbol,
 
         runBridgeDryRun: function (opts) {
             var cfg = opts || {};
@@ -1286,19 +1495,25 @@
         placeOrder: function (order) {
             if (!activeProvider) return Promise.reject(new Error('TickerAll account is not connected.'));
             var symInfo = adapter.resolveSymbol(order.symbol);
-            var exactCode = symInfo ? symInfo.code : order.symbol;
-            var cachedQuote = latestQuotes[exactCode] || symInfo || {};
-            var hasCachedPrice = Boolean(cachedQuote && (cachedQuote.ask || cachedQuote.bid));
+            var exactCode = symInfo ? symInfo.code : String(order.symbol || '').trim();
+            var providedQuote = order.liveQuote && (order.liveQuote.bid > 0 || order.liveQuote.ask > 0) ? order.liveQuote : null;
+            var cachedQuote = latestQuotes[exactCode] || null;
+            var cachedIsFresh = Boolean(cachedQuote && (cachedQuote.ask > 0 || cachedQuote.bid > 0) && (Date.now() - (cachedQuote.timestamp || 0) < 3500));
             var explicitSl = Number(order.slPrice);
             var explicitTp = Number(order.tpPrice);
             var hasExplicitLevels = isFinite(explicitSl) && explicitSl > 0 && isFinite(explicitTp) && explicitTp > 0;
 
-            var quotePromise = (hasCachedPrice || hasExplicitLevels)
-                ? Promise.resolve(cachedQuote)
-                : activeProvider.getTick(exactCode).then(function (t) {
-                    if (t && t.bid > 0) latestQuotes[t.symbol] = t;
-                    return t || {};
-                }).catch(function () { return {}; });
+            var quotePromise = providedQuote
+                ? Promise.resolve(providedQuote)
+                : ((hasExplicitLevels && cachedIsFresh)
+                    ? Promise.resolve(cachedQuote)
+                    : activeProvider.getTick(exactCode).then(function (t) {
+                        if (t && (t.bid > 0 || t.ask > 0)) {
+                            latestQuotes[exactCode] = t;
+                            latestQuotes[t.symbol] = t;
+                        }
+                        return t || cachedQuote || {};
+                    }).catch(function () { return cachedQuote || {}; }));
 
             return quotePromise.then(function (quote) {
                 var sideUpper = String(order.side || 'BUY').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
@@ -1306,10 +1521,18 @@
                     ? (quote.ask || quote.bid || Number(order.referencePrice) || 0)
                     : (quote.bid || quote.ask || Number(order.referencePrice) || 0);
                 var meta = inferDecimalsAndPip(exactCode, refPrice || explicitSl || explicitTp || 0);
-                var pipSize = (symInfo && symInfo.pipSize) || meta.pipSize || 0.01;
-                var decimals = (symInfo && symInfo.decimals) || meta.decimals || 2;
-                var slDist = (order.slPips || 6) * pipSize;
-                var tpDist = (order.tpPips || 12) * pipSize;
+                var pipSize = meta.pipSize;
+                var decimals = meta.decimals;
+                var gold = isGoldSymbol(exactCode);
+
+                var requestedSlPips = Number(order.slPips || 6);
+                var requestedTpPips = Number(order.tpPips || 12);
+                // Enforce minimum stop distance of at least 15 pips ($1.50) on Gold so broker stop-level rules never reject orders
+                var effectiveSlPips = gold ? Math.max(15, requestedSlPips) : Math.max(1, requestedSlPips);
+                var effectiveTpPips = gold ? Math.max(30, requestedTpPips) : Math.max(1, requestedTpPips);
+                var slDist = effectiveSlPips * pipSize;
+                var tpDist = effectiveTpPips * pipSize;
+
                 var slPrice = (isFinite(explicitSl) && explicitSl > 0)
                     ? Number(explicitSl.toFixed(decimals))
                     : (refPrice > 0 ? Number((sideUpper === 'BUY' ? refPrice - slDist : refPrice + slDist).toFixed(decimals)) : 0);
@@ -1317,12 +1540,22 @@
                     ? Number(explicitTp.toFixed(decimals))
                     : (refPrice > 0 ? Number((sideUpper === 'BUY' ? refPrice + tpDist : refPrice - tpDist).toFixed(decimals)) : 0);
 
+                // Even if an explicit SL was passed for Gold, verify it respects >= $1.50 minimum distance from live entry
+                if (gold && refPrice > 0 && slPrice > 0) {
+                    var minGoldStop = 15 * pipSize; // $1.50
+                    if (sideUpper === 'BUY' && (refPrice - slPrice) < minGoldStop) {
+                        slPrice = Number((refPrice - minGoldStop).toFixed(decimals));
+                    } else if (sideUpper === 'SELL' && (slPrice - refPrice) < minGoldStop) {
+                        slPrice = Number((refPrice + minGoldStop).toFixed(decimals));
+                    }
+                }
+
                 return activeProvider.placeOrder({
                     symbol: exactCode,
                     side: sideUpper,
                     lotSize: Math.max((symInfo && symInfo.minLot) || 0.01, Number(order.lotSize || 0.01)),
-                    slPips: order.slPips || 6,
-                    tpPips: order.tpPips || 12,
+                    slPips: effectiveSlPips,
+                    tpPips: effectiveTpPips,
                     slDistance: Number(slDist.toFixed(decimals)),
                     tpDistance: Number(tpDist.toFixed(decimals)),
                     slPrice: slPrice,

@@ -1208,6 +1208,23 @@
 
                 <img id="chart-preview" class="hidden chart-preview-img" alt="Chart screenshot preview">
 
+                <details id="ai-gemini-key-panel" style="background:var(--bg-field); border:1px solid var(--border-subtle); border-radius:12px; padding:8px 11px;">
+                    <summary style="cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:8px; list-style:none; font-size:11px; font-weight:700; color:var(--text-300); min-height:28px;">
+                        <span class="row-center" style="gap:6px;">
+                            <span data-icon="lock" data-size="13" style="color:var(--red-400);"></span>
+                            <span>Gemini API Key</span>
+                        </span>
+                        <span id="ai-gemini-key-badge" style="font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:999px; background:rgba(148,163,184,0.14); color:var(--text-400);">Optional</span>
+                    </summary>
+                    <div style="display:flex; gap:6px; margin-top:8px; align-items:center;">
+                        <input id="ai-gemini-key-input" type="password" class="field-input field-mono" placeholder="Paste Gemini API key (AIza...)" autocomplete="off" style="flex:1; min-height:40px; padding:8px 10px; border-radius:9px; background:var(--bg-elevated); border:1px solid var(--border-subtle); font-size:11.5px;">
+                        <button type="button" id="ai-gemini-key-save-btn" onclick="saveAiGeminiApiKey()" class="slate-btn" style="min-height:40px; padding:0 12px; font-size:11px; font-weight:800; white-space:nowrap; border-color:var(--red-soft-border); color:var(--red-400);">Save Key</button>
+                    </div>
+                    <div style="font-size:10px; color:var(--text-500); margin-top:5px; line-height:1.35;">
+                        Saved locally in <code>localStorage</code> (<code>pip_gemini_api_key</code>) for browser preview, GitHub Pages, and APK.
+                    </div>
+                </details>
+
                 <button onclick="runAIAnalysis()" id="analyze-btn" class="luminous-cta" style="width:100%; padding:12px;">
                     <span data-icon="sparkles" data-size="16" data-fill="currentColor"></span>
                     <span>Generate Institutional Setup</span>
@@ -1530,6 +1547,16 @@
         <span id="toast-text" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Notification</span>
     </div>
 
+    <script type="module">
+        try {
+            const viteKey = (typeof import.meta !== 'undefined' && import.meta && import.meta.env && import.meta.env.VITE_GEMINI_API_KEY)
+                ? String(import.meta.env.VITE_GEMINI_API_KEY).trim()
+                : '';
+            if (viteKey) {
+                window.__PIP_VITE_GEMINI_API_KEY = viteKey;
+            }
+        } catch (_) {}
+    </script>
     <script>
         // Self-contained inline Lucide SVG icon registry
         const ICONS = {
@@ -1621,29 +1648,87 @@
             else entry.reject(new Error(text || 'AI request failed'));
         };
 
-        function resolveWebGeminiApiKey() {
+        function resolveGeminiApiKey() {
+            // 1) localStorage.getItem("pip_gemini_api_key")
             try {
-                if (typeof process !== 'undefined' && process && process.env && process.env.GEMINI_API_KEY) {
-                    const envKey = String(process.env.GEMINI_API_KEY).trim();
-                    if (envKey) return envKey;
+                const stored = localStorage.getItem('pip_gemini_api_key');
+                if (stored && String(stored).trim()) return String(stored).trim();
+            } catch (_) {}
+
+            // 2) import.meta.env.VITE_GEMINI_API_KEY (captured via module bootstrap)
+            try {
+                if (typeof window !== 'undefined' && window.__PIP_VITE_GEMINI_API_KEY && String(window.__PIP_VITE_GEMINI_API_KEY).trim()) {
+                    return String(window.__PIP_VITE_GEMINI_API_KEY).trim();
                 }
             } catch (_) {}
+
+            // 3) process.env.API_KEY || process.env.GEMINI_API_KEY
             try {
-                if (typeof window !== 'undefined' && window.GEMINI_API_KEY) {
-                    const winKey = String(window.GEMINI_API_KEY).trim();
-                    if (winKey) return winKey;
-                }
+                const envKey = (typeof process !== 'undefined' && process && process.env)
+                    ? (process.env.API_KEY || process.env.GEMINI_API_KEY || '')
+                    : '';
+                if (envKey && String(envKey).trim()) return String(envKey).trim();
             } catch (_) {}
-            try {
-                const storedKey = localStorage.getItem('piptrader_web_gemini_key');
-                if (storedKey && storedKey.trim()) return storedKey.trim();
-            } catch (_) {}
+
             return '';
+        }
+
+        function refreshGeminiKeyBadge() {
+            const badge = document.getElementById('ai-gemini-key-badge');
+            const input = document.getElementById('ai-gemini-key-input');
+            let savedLocal = '';
+            try {
+                savedLocal = String(localStorage.getItem('pip_gemini_api_key') || '').trim();
+            } catch (_) {}
+            const activeKey = resolveGeminiApiKey();
+
+            if (input && savedLocal && !input.value) {
+                input.value = savedLocal;
+            }
+            if (!badge) return;
+            if (savedLocal) {
+                badge.textContent = 'Key Saved';
+                badge.style.background = 'rgba(34,197,94,0.16)';
+                badge.style.color = '#22c55e';
+            } else if (activeKey) {
+                badge.textContent = 'Env Key Active';
+                badge.style.background = 'rgba(34,197,94,0.16)';
+                badge.style.color = '#22c55e';
+            } else if (window.AndroidAiBridge) {
+                badge.textContent = 'Native AI Ready';
+                badge.style.background = 'rgba(34,197,94,0.16)';
+                badge.style.color = '#22c55e';
+            } else {
+                badge.textContent = 'Key Needed';
+                badge.style.background = 'rgba(245,158,11,0.16)';
+                badge.style.color = '#fbbf24';
+            }
+        }
+
+        function saveAiGeminiApiKey() {
+            const input = document.getElementById('ai-gemini-key-input');
+            const panel = document.getElementById('ai-gemini-key-panel');
+            const trimmed = input ? String(input.value || '').trim() : '';
+            try {
+                if (trimmed) {
+                    localStorage.setItem('pip_gemini_api_key', trimmed);
+                } else {
+                    localStorage.removeItem('pip_gemini_api_key');
+                }
+            } catch (_) {}
+            if (input) input.value = trimmed;
+            refreshGeminiKeyBadge();
+            if (trimmed) {
+                if (panel) panel.open = false;
+                showToast('Gemini API Key saved');
+            } else {
+                showToast('Saved Gemini API Key cleared');
+            }
         }
 
         let cachedGenAiSdkPromise = null;
         async function loadWebGenAiClient() {
-            const apiKey = resolveWebGeminiApiKey();
+            const apiKey = resolveGeminiApiKey();
             if (!apiKey) {
                 const err = new Error('MISSING_WEB_GEMINI_KEY');
                 err.code = 'MISSING_WEB_GEMINI_KEY';
@@ -1674,6 +1759,37 @@
         }
 
         async function analyzeInstitutionalChart(pair, tf, imageBase64, imageMimeType) {
+            const resolvedKey = resolveGeminiApiKey();
+            if (resolvedKey) {
+                const ai = await loadWebGenAiClient();
+                const promptText = buildInstitutionalChartPrompt(pair, tf, Boolean(imageBase64));
+                const parts = [{ text: promptText }];
+                if (imageBase64) {
+                    parts.push({
+                        inlineData: {
+                            mimeType: imageMimeType || 'image/png',
+                            data: imageBase64
+                        }
+                    });
+                }
+
+                const response = await ai.models.generateContent({
+                    model: 'gemini-2.5-flash',
+                    contents: [{ role: 'user', parts }],
+                    config: {
+                        responseMimeType: 'application/json'
+                    }
+                });
+
+                const text = typeof response?.text === 'function'
+                    ? response.text()
+                    : (response?.text || response?.candidates?.[0]?.content?.parts?.[0]?.text || '');
+                if (!text || !String(text).trim()) {
+                    throw new Error('Gemini returned an empty institutional setup.');
+                }
+                return String(text);
+            }
+
             if (window.AndroidAiBridge && typeof window.AndroidAiBridge.requestChartAnalysis === 'function') {
                 return await new Promise((resolve, reject) => {
                     const id = 'req_' + (++aiRequestSeq);
@@ -1682,36 +1798,35 @@
                 });
             }
 
-            const ai = await loadWebGenAiClient();
-            const promptText = buildInstitutionalChartPrompt(pair, tf, Boolean(imageBase64));
-            const parts = [{ text: promptText }];
-            if (imageBase64) {
-                parts.push({
-                    inlineData: {
-                        mimeType: imageMimeType || 'image/png',
-                        data: imageBase64
-                    }
-                });
-            }
-
-            const response = await ai.models.generateContent({
-                model: 'gemini-2.5-flash',
-                contents: [{ role: 'user', parts }],
-                config: {
-                    responseMimeType: 'application/json'
-                }
-            });
-
-            const text = typeof response?.text === 'function'
-                ? response.text()
-                : (response?.text || response?.candidates?.[0]?.content?.parts?.[0]?.text || '');
-            if (!text || !String(text).trim()) {
-                throw new Error('Gemini returned an empty institutional setup.');
-            }
-            return String(text);
+            const err = new Error('MISSING_WEB_GEMINI_KEY');
+            err.code = 'MISSING_WEB_GEMINI_KEY';
+            throw err;
         }
 
         async function sendCopilotPrompt(message) {
+            const resolvedKey = resolveGeminiApiKey();
+            if (resolvedKey) {
+                const ai = await loadWebGenAiClient();
+                const response = await ai.models.generateContent({
+                    model: 'gemini-2.5-flash',
+                    contents: [
+                        {
+                            role: 'user',
+                            parts: [{
+                                text: 'You are PipTraderAI Copilot, an expert institutional forex, MetaTrader 5 (MT5) scalping EA, and crypto trading assistant. Give concise, helpful answers.\n\nUser: ' + message
+                            }]
+                        }
+                    ]
+                });
+                const text = typeof response?.text === 'function'
+                    ? response.text()
+                    : (response?.text || response?.candidates?.[0]?.content?.parts?.[0]?.text || '');
+                if (!text || !String(text).trim()) {
+                    throw new Error('AI Copilot returned an empty reply.');
+                }
+                return String(text);
+            }
+
             if (window.AndroidAiBridge && typeof window.AndroidAiBridge.requestCopilotChat === 'function') {
                 return await new Promise((resolve, reject) => {
                     const id = 'req_' + (++aiRequestSeq);
@@ -1719,25 +1834,10 @@
                     window.AndroidAiBridge.requestCopilotChat(id, message);
                 });
             }
-            const ai = await loadWebGenAiClient();
-            const response = await ai.models.generateContent({
-                model: 'gemini-2.5-flash',
-                contents: [
-                    {
-                        role: 'user',
-                        parts: [{
-                            text: 'You are PipTraderAI Copilot, an expert institutional forex, MetaTrader 5 (MT5) scalping EA, and crypto trading assistant. Give concise, helpful answers.\n\nUser: ' + message
-                        }]
-                    }
-                ]
-            });
-            const text = typeof response?.text === 'function'
-                ? response.text()
-                : (response?.text || response?.candidates?.[0]?.content?.parts?.[0]?.text || '');
-            if (!text || !String(text).trim()) {
-                throw new Error('AI Copilot returned an empty reply.');
-            }
-            return String(text);
+
+            const err = new Error('MISSING_WEB_GEMINI_KEY');
+            err.code = 'MISSING_WEB_GEMINI_KEY';
+            throw err;
         }
 
         function escapeHtml(str) {
@@ -2206,8 +2306,15 @@
             const reasoning = String(parsed.reasoning || parsed.analysis || parsed.smcReasoning || '').trim();
             const confidence = String(parsed.confidence || 'INSTITUTIONAL').trim().toUpperCase();
 
+            const cleanPairBase = String(pair || 'XAUUSD').split(' ')[0].replace(/[^A-Za-z0-9._-]/g, '');
+            const brokerAdapter = window.PipTraderBrokerAdapter;
+            const resolvedInfo = (brokerAdapter && typeof brokerAdapter.resolveSymbol === 'function')
+                ? brokerAdapter.resolveSymbol(pair || cleanPairBase)
+                : null;
+            const resolvedCode = (resolvedInfo && resolvedInfo.code) ? resolvedInfo.code : cleanPairBase;
+
             return {
-                symbol: String(pair || 'XAUUSD').replace('/', ''),
+                symbol: resolvedCode,
                 displayPair: String(pair || 'XAU/USD'),
                 timeframe: String(tf || 'M15'),
                 marketBias: biasRaw,
@@ -2227,30 +2334,17 @@
             return value.toFixed(decimals);
         }
 
-        function renderWebGeminiKeyPrompt(resultBox) {
+        function openGeminiKeyPanelWithNotice(resultBox, noticeTitle, noticeDetail) {
+            const panel = document.getElementById('ai-gemini-key-panel');
+            const input = document.getElementById('ai-gemini-key-input');
+            if (panel) panel.open = true;
+            if (input) setTimeout(() => input.focus(), 50);
             resultBox.innerHTML = `
-                <div style="display:flex; flex-direction:column; gap:10px;">
-                    <div style="font-weight:800; color:var(--red-400); font-size:12px;">Web Browser Gemini API Key Required</div>
-                    <div style="font-size:11px; color:var(--text-300); line-height:1.45;">
-                        Running outside Android APK / AI Studio environment. Enter a Gemini API key once to analyze chart screenshots directly via <code>@google/genai</code> (saved locally in this browser).
-                    </div>
-                    <input id="web-gemini-key-input" type="password" class="input-field" placeholder="Paste Gemini API key (AIza...)" autocomplete="off">
-                    <button id="web-gemini-key-save-btn" type="button" class="luminous-cta">Save Key &amp; Analyze Chart</button>
+                <div style="display:flex; flex-direction:column; gap:6px;">
+                    <div style="font-weight:800; color:var(--red-400); font-size:12px;">${escapeHtml(noticeTitle)}</div>
+                    <div style="font-size:11.5px; color:var(--text-300); line-height:1.45;">${escapeHtml(noticeDetail)}</div>
                 </div>
             `;
-            const saveBtn = document.getElementById('web-gemini-key-save-btn');
-            const keyInput = document.getElementById('web-gemini-key-input');
-            if (saveBtn && keyInput) {
-                saveBtn.addEventListener('click', function() {
-                    const val = keyInput.value.trim();
-                    if (!val) {
-                        showToast('Enter a Gemini API key first');
-                        return;
-                    }
-                    try { localStorage.setItem('piptrader_web_gemini_key', val); } catch (_) {}
-                    runAIAnalysis();
-                });
-            }
         }
 
         function renderStructuredAiSetup(resultBox, setup) {
@@ -2266,6 +2360,11 @@
                 : (setup.marketBias.indexOf('BEAR') !== -1 ? 'var(--red-400)' : '#fbbf24');
             const lotEl = document.getElementById('ea-lot');
             const activeLot = (lotEl && parseFloat(lotEl.value) > 0) ? parseFloat(lotEl.value) : 0.01;
+            const brokerAdapter = window.PipTraderBrokerAdapter;
+            const resolvedInfo = (brokerAdapter && typeof brokerAdapter.resolveSymbol === 'function')
+                ? brokerAdapter.resolveSymbol(setup.symbol || setup.displayPair)
+                : null;
+            const targetSymbol = (resolvedInfo && resolvedInfo.code) ? resolvedInfo.code : setup.symbol;
 
             resultBox.innerHTML = `
                 <div style="display:flex; flex-direction:column; gap:10px;">
@@ -2273,35 +2372,36 @@
                         <div class="row-center" style="gap:6px;">
                             <span style="font-weight:900; font-size:13px; color:var(--text-primary);">${escapeHtml(setup.displayPair)}</span>
                             <span style="font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; background:var(--bg-elevated); color:var(--text-300);">${escapeHtml(setup.timeframe)}</span>
+                            <span class="field-mono" style="font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; background:var(--red-soft-bg); color:var(--red-400);">MT5: ${escapeHtml(targetSymbol)}</span>
                         </div>
                         <div class="row-center" style="gap:6px;">
                             <span style="font-size:10px; font-weight:800; padding:3px 8px; border-radius:999px; background:${biasBg}; color:${biasColor};">BIAS: ${escapeHtml(setup.marketBias)}</span>
-                            <span style="font-size:10px; font-weight:900; padding:3px 9px; border-radius:999px; background:${dirBg}; color:${dirColor};">${escapeHtml(setup.direction)}</span>
+                            <span style="font-size:10px; font-weight:900; padding:3px 9px; border-radius:999px; background:${dirBg}; color:${dirColor};">Direction: ${escapeHtml(setup.direction)}</span>
                         </div>
                     </div>
 
                     <div class="grid-3" style="gap:8px; margin-bottom:0;">
                         <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:10px; padding:8px;">
-                            <div style="font-size:9px; font-weight:700; color:var(--text-400); text-transform:uppercase;">Entry Price</div>
-                            <div class="field-mono" style="font-size:12px; font-weight:800; color:var(--text-primary); margin-top:2px;">${escapeHtml(formatSetupPrice(setup.entryPrice, setup.symbol))}</div>
+                            <div style="font-size:9px; font-weight:700; color:var(--text-400); text-transform:uppercase;">Entry</div>
+                            <div class="field-mono" style="font-size:12px; font-weight:800; color:var(--text-primary); margin-top:2px;">${escapeHtml(formatSetupPrice(setup.entryPrice, targetSymbol))}</div>
                         </div>
                         <div style="background:var(--bg-elevated); border:1px solid var(--red-soft-border); border-radius:10px; padding:8px;">
-                            <div style="font-size:9px; font-weight:700; color:var(--red-400); text-transform:uppercase;">Stop Loss (SL)</div>
-                            <div class="field-mono" style="font-size:12px; font-weight:800; color:var(--red-400); margin-top:2px;">${escapeHtml(formatSetupPrice(setup.stopLoss, setup.symbol))}</div>
+                            <div style="font-size:9px; font-weight:700; color:var(--red-400); text-transform:uppercase;">Stop Loss</div>
+                            <div class="field-mono" style="font-size:12px; font-weight:800; color:var(--red-400); margin-top:2px;">${escapeHtml(formatSetupPrice(setup.stopLoss, targetSymbol))}</div>
                         </div>
                         <div style="background:var(--bg-elevated); border:1px solid rgba(34,197,94,0.35); border-radius:10px; padding:8px;">
-                            <div style="font-size:9px; font-weight:700; color:var(--buy-accent); text-transform:uppercase;">Take Profit (TP)</div>
-                            <div class="field-mono" style="font-size:12px; font-weight:800; color:var(--buy-accent); margin-top:2px;">${escapeHtml(formatSetupPrice(setup.takeProfit, setup.symbol))}</div>
+                            <div style="font-size:9px; font-weight:700; color:var(--buy-accent); text-transform:uppercase;">Take Profit</div>
+                            <div class="field-mono" style="font-size:12px; font-weight:800; color:var(--buy-accent); margin-top:2px;">${escapeHtml(formatSetupPrice(setup.takeProfit, targetSymbol))}</div>
                         </div>
                     </div>
 
                     <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:10px; padding:10px;">
-                        <div style="font-size:10px; font-weight:800; color:var(--red-400); text-transform:uppercase; letter-spacing:0.06em; margin-bottom:4px;">Key Liquidity / Order Block / FVG</div>
+                        <div style="font-size:10px; font-weight:800; color:var(--red-400); text-transform:uppercase; letter-spacing:0.06em; margin-bottom:4px;">Reasoning (Liquidity / Order Block / FVG)</div>
                         <div style="font-size:12px; color:var(--text-200); line-height:1.5;">${escapeHtml(setup.reasoning)}</div>
                     </div>
 
                     <button id="ai-execute-mt5-btn" type="button" class="${isBuy ? 'btn-buy' : 'luminous-cta'}" style="width:100%; min-height:48px; font-weight:900; border-radius:12px;">
-                        1-Click Execute ${escapeHtml(setup.direction)} ${escapeHtml(setup.symbol)} (${activeLot} Lot) on MT5
+                        1-Click Execute on MT5 (${escapeHtml(setup.direction)} ${escapeHtml(targetSymbol)} • ${activeLot} Lot)
                     </button>
                     <div id="ai-execute-status" style="font-size:11px; color:var(--text-400); display:none;"></div>
                 </div>
@@ -2318,15 +2418,16 @@
                     const currentLotEl = document.getElementById('ea-lot');
                     const lotToSend = (currentLotEl && parseFloat(currentLotEl.value) > 0) ? parseFloat(currentLotEl.value) : 0.01;
                     execBtn.disabled = true;
-                    execBtn.textContent = 'Executing ' + setup.direction + ' ' + setup.symbol + ' on MT5...';
+                    execBtn.textContent = 'Executing ' + setup.direction + ' ' + targetSymbol + ' on MT5...';
                     if (execStatus) {
                         execStatus.style.display = 'block';
                         execStatus.style.color = '#fbbf24';
-                        execStatus.textContent = 'Sending market order via TickerAll Cloud MT5...';
+                        execStatus.textContent = 'Resolving broker symbol & sending market order via TickerAll Cloud MT5...';
                     }
                     try {
                         const fill = await window.executeAiSetupOnMt5({
-                            symbol: setup.symbol,
+                            symbol: targetSymbol,
+                            pair: setup.displayPair,
                             direction: setup.direction,
                             volume: lotToSend,
                             entryPrice: setup.entryPrice,
@@ -2337,13 +2438,13 @@
                             execStatus.style.color = '#22c55e';
                             execStatus.textContent = fill.statusMessage || ('Filled Ticket #' + fill.ticketId);
                         }
-                        execBtn.textContent = 'Executed #' + fill.ticketId + ' • Place Again';
+                        execBtn.textContent = 'Executed #' + fill.ticketId + ' (' + (fill.symbol || targetSymbol) + ') • Place Again';
                     } catch (err) {
                         if (execStatus) {
                             execStatus.style.color = '#ff5470';
                             execStatus.textContent = (err && err.message) || 'MT5 order execution failed.';
                         }
-                        execBtn.textContent = '1-Click Execute ' + setup.direction + ' ' + setup.symbol + ' (' + lotToSend + ' Lot) on MT5';
+                        execBtn.textContent = '1-Click Execute on MT5 (' + setup.direction + ' ' + targetSymbol + ' • ' + lotToSend + ' Lot)';
                     } finally {
                         execBtn.disabled = false;
                     }
@@ -2370,13 +2471,25 @@
                     resultBox.innerHTML = formatSafeMarkdown(reply, 'text-luminous');
                 }
             } catch (error) {
+                const errMsg = (error && error.message) ? String(error.message) : '';
+                const isKeyInvalid = /api[_\s-]?key[_\s-]?invalid|api key not valid|invalid api key|status.*400|\b400\b.*key/i.test(errMsg);
                 if (error && error.code === 'MISSING_WEB_GEMINI_KEY') {
-                    renderWebGeminiKeyPrompt(resultBox);
+                    openGeminiKeyPanelWithNotice(
+                        resultBox,
+                        'Gemini API Key Required',
+                        'Paste your Gemini API key in the "Gemini API Key" box above and click "Save Key", then run Generate Institutional Setup again.'
+                    );
+                } else if (isKeyInvalid) {
+                    openGeminiKeyPanelWithNotice(
+                        resultBox,
+                        'Gemini API Key Rejected (HTTP 400)',
+                        'Your Gemini API key was rejected ("API key not valid"). Paste a valid AI Studio Gemini API key in the "Gemini API Key" panel above and click "Save Key".'
+                    );
                 } else {
                     resultBox.innerHTML = '';
                     const errDiv = document.createElement('div');
                     errDiv.className = 'text-luminous';
-                    errDiv.textContent = (error && error.message) || 'Connection error while reaching AI engine. Please try again.';
+                    errDiv.textContent = errMsg || 'Connection error while reaching AI engine. Please try again.';
                     resultBox.appendChild(errDiv);
                 }
             } finally {
@@ -2431,8 +2544,10 @@
             document.getElementById('support-modal').classList.toggle('hidden');
         }
 
-        // Initialize theme, icons, history, and default tab
+        // Initialize theme, icons, history, Gemini key badge, and default tab
         renderIcons();
+        refreshGeminiKeyBadge();
+        setTimeout(refreshGeminiKeyBadge, 150);
         let savedTheme = 'dark';
         try { savedTheme = localStorage.getItem('piptrader_theme') || 'dark'; } catch (_) {}
         applyTheme(savedTheme, false);

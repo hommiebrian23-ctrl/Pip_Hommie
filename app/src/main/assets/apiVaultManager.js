@@ -43,12 +43,17 @@
     var originalPairOptionsHtml = null;
     var balanceSyncTimer = null;
     var robotEaTimer = null;
-    var robotEaBusy = false;
+    var isScanning = false;
     var lastTradedCandleTs = 0;
+    var lastEaEntryTimestamp = 0;
     var lastLoggedWaitKey = '';
     var lastLoggedAccountSyncSig = '';
+    var lastResolvedSymbolDisplay = '';
     var breakEvenModifiedTickets = {};
     var activeTickSymbol = null;
+    var EA_MAX_OPEN_POSITIONS = 2;
+    var EA_COOLDOWN_MS = 60000;
+    var EA_POLL_INTERVAL_MS = 4000;
 
     var originalCloseById = window.closePositionById;
     var originalCloseAll = window.closeAllPositions;
@@ -111,19 +116,26 @@
         if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
     }
 
-    function updateQuoteStrip(symInfo, tick) {
+    function updateQuoteStrip(symInfo, tick, requestedSymbol) {
         var strip = ensureQuoteStripElement();
         if (!strip || !symInfo) return;
-        var dec = symInfo.decimals || 2;
+        var meta = typeof adapter.inferDecimalsAndPip === 'function'
+            ? adapter.inferDecimalsAndPip(symInfo.code, tick ? tick.bid : symInfo.bid)
+            : { decimals: symInfo.decimals || 2, pipSize: symInfo.pipSize || 0.01 };
+        var dec = meta.decimals || symInfo.decimals || 2;
         var bid = tick ? tick.bid : symInfo.bid;
         var ask = tick ? tick.ask : symInfo.ask;
-        var spread = tick ? tick.spread : symInfo.spread;
+        var spread = (bid > 0 && ask > 0) ? Math.abs(ask - bid) : (tick ? tick.spread : symInfo.spread);
         strip.innerHTML = '';
+
+        var resolvedTag = (requestedSymbol && String(requestedSymbol).toUpperCase() !== String(symInfo.code).toUpperCase())
+            ? (requestedSymbol + ' -> ' + symInfo.code)
+            : symInfo.code;
 
         var left = document.createElement('span');
         left.style.fontWeight = '800';
         left.style.color = 'var(--red-400)';
-        left.textContent = symInfo.code + ' • Min ' + symInfo.minLot;
+        left.textContent = 'Resolved: ' + resolvedTag + ' • Min ' + (symInfo.minLot || 0.01);
 
         var right = document.createElement('span');
         right.style.color = 'var(--text-200)';
@@ -136,11 +148,42 @@
         strip.appendChild(right);
     }
 
+    function ensureResolvedBrokerSymbol(rawSymbol, logMapping) {
+        var requested = String(rawSymbol || 'XAUUSD').trim() || 'XAUUSD';
+        var cached = adapter.getCachedSymbols ? adapter.getCachedSymbols() : [];
+        var loadPromise = (cached && cached.length)
+            ? Promise.resolve(cached)
+            : adapter.getAvailableSymbols().catch(function () { return []; });
+
+        return loadPromise.then(function () {
+            var symInfo = adapter.resolveSymbol(requested);
+            var exactCode = symInfo ? symInfo.code : requested;
+            var meta = typeof adapter.inferDecimalsAndPip === 'function'
+                ? adapter.inferDecimalsAndPip(exactCode, symInfo ? symInfo.bid : 0)
+                : { decimals: 2, pipSize: 0.1 };
+            var resolvedObj = symInfo
+                ? Object.assign({}, symInfo, { decimals: meta.decimals, pipSize: meta.pipSize })
+                : { code: exactCode, displayName: exactCode, minLot: 0.01, lotStep: 0.01, decimals: meta.decimals, pipSize: meta.pipSize, bid: 0, ask: 0, spread: 0 };
+
+            var mappingKey = requested + '->' + resolvedObj.code;
+            if (logMapping && mappingKey !== lastResolvedSymbolDisplay) {
+                lastResolvedSymbolDisplay = mappingKey;
+                safeLog(
+                    '[Symbol] Resolved ' + requested + ' -> ' + resolvedObj.code +
+                    ' (pipSize ' + resolvedObj.pipSize + ', decimals ' + resolvedObj.decimals + ')',
+                    'text-luminous'
+                );
+            }
+            return resolvedObj;
+        });
+    }
+
     function subscribeCurrentDropdownSymbol() {
         if (!adapter.isConnected()) return;
         var pairSelect = document.getElementById('ea-pair');
         if (!pairSelect || !pairSelect.value) return;
-        var symInfo = adapter.resolveSymbol(pairSelect.value);
+        var selectedVal = pairSelect.value;
+        var symInfo = adapter.resolveSymbol(selectedVal);
         if (!symInfo) return;
 
         activeTickSymbol = symInfo.code;
@@ -153,11 +196,11 @@
             }
         }
 
-        updateQuoteStrip(symInfo, adapter.getLatestQuote(symInfo.code));
+        updateQuoteStrip(symInfo, adapter.getLatestQuote(symInfo.code), selectedVal);
 
         adapter.subscribeTicks(symInfo.code, function (tick) {
-            if (tick.symbol !== activeTickSymbol) return;
-            updateQuoteStrip(symInfo, tick);
+            if (tick.symbol !== activeTickSymbol && symInfo.code !== activeTickSymbol) return;
+            updateQuoteStrip(symInfo, tick, selectedVal);
         }).catch(function () {});
     }
 
@@ -169,7 +212,8 @@
         }
         if (!symbols || !symbols.length) return;
 
-        var previousValue = pairSelect.value;
+        var previousValue = pairSelect.value || 'XAUUSD';
+        var resolvedPrev = adapter.resolveSymbol(previousValue);
         var groups = { Metals: [], Crypto: [], Forex: [], Indices: [] };
         symbols.forEach(function (s) {
             var cat = groups[s.category] ? s.category : 'Forex';
@@ -190,8 +234,17 @@
             pairSelect.appendChild(og);
         });
 
-        if (previousValue && Array.prototype.some.call(pairSelect.options, function (o) { return o.value === previousValue; })) {
-            pairSelect.value = previousValue;
+        var preferredCode = (resolvedPrev && resolvedPrev.code) || previousValue;
+        if (preferredCode && Array.prototype.some.call(pairSelect.options, function (o) { return o.value === preferredCode; })) {
+            pairSelect.value = preferredCode;
+        }
+
+        var coreSummary = ['XAUUSD', 'BTCUSD', 'EURUSD', 'GBPJPY'].map(function (base) {
+            var m = adapter.resolveSymbol(base);
+            return m ? (base + '->' + m.code) : null;
+        }).filter(Boolean);
+        if (coreSummary.length) {
+            safeLog('[Symbols] Auto-resolved broker symbols: ' + coreSummary.join(', '), 'text-luminous');
         }
         subscribeCurrentDropdownSymbol();
     }
@@ -596,7 +649,7 @@
         });
     }
 
-    // Wire + MT5 BUY, - MT5 SELL & Auto-Scalper -> POST /v1/accounts/{accountId}/orders
+    // Wire + MT5 BUY, - MT5 SELL -> POST /v1/accounts/{accountId}/orders
     window.openScalpPosition = function (side) {
         if (!adapter.isConnected()) {
             safeToast('Connect your TickerAll account first');
@@ -605,54 +658,91 @@
         }
         var pairEl = document.getElementById('ea-pair');
         var lotEl = document.getElementById('ea-lot');
-        var symbol = (pairEl && pairEl.value) || 'XAUUSD';
+        var rawSymbol = (pairEl && pairEl.value) || 'XAUUSD';
         var lot = parseFloat(lotEl && lotEl.value) || 0.01;
-        var symInfo = adapter.resolveSymbol(symbol);
-        var exactCode = symInfo ? symInfo.code : symbol;
+        var sideUpper = String(side || 'BUY').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
         var info = adapter.getConnectionInfo();
 
-        safeLog(
-            '[TickerAll] POST /v1/accounts/' + info.accountId + '/orders -> ' +
-            side + ' ' + lot + ' ' + exactCode + ' (SL 6p / TP 12p | Idempotency-Key UUID)...',
-            'text-amber-400'
-        );
+        ensureResolvedBrokerSymbol(rawSymbol, true)
+            .then(function (symInfo) {
+                var exactCode = symInfo.code;
+                var isGold = typeof adapter.isGoldSymbol === 'function'
+                    ? adapter.isGoldSymbol(exactCode)
+                    : (exactCode.toUpperCase().indexOf('XAU') !== -1);
+                var slPips = isGold ? 15 : 6;
+                var tpPips = isGold ? 30 : 12;
 
-        adapter.placeOrder({
-            symbol: exactCode,
-            side: side,
-            lotSize: lot,
-            slPips: 6,
-            tpPips: 12,
-            comment: 'PipTraderAI'
-        }).then(function (fill) {
-            safeLog('[TickerAll] ' + fill.statusMessage, 'text-buy');
-            safeToast(side + ' Filled #' + fill.ticketId);
-            var listRef = getLivePositionsRef();
-            if (listRef) {
-                var quote = adapter.getLatestQuote(exactCode);
-                listRef.unshift({
-                    id: 'LIVE-' + fill.ticketId,
-                    ticket: String(fill.ticketId),
-                    pair: exactCode,
-                    side: side,
-                    lot: lot,
-                    entry: fill.entryPrice || (quote && (side === 'BUY' ? quote.ask : quote.bid)) || 0,
-                    pnl: 0,
-                    broker: formatDisplayLabel(info),
-                    isLiveApi: true
-                });
-                if (typeof window.renderPositions === 'function') window.renderPositions();
-            }
-            syncBrokerAccountAndPositions();
-        }).catch(function (err) {
-            var isNotHot = err && err.bridgeErrorCode === 'BROKER_ACCOUNT_NOT_HOT';
-            if (isNotHot) {
-                setCardErrorBadge(err);
-                setInlineMt5Status('warn', '409 BROKER_ACCOUNT_NOT_HOT', err.message, true);
-            }
-            safeLog('[TickerAll ERROR] Order rejected (' + exactCode + '): ' + err.message, 'text-luminous');
-            safeToast(isNotHot ? '409 BROKER_ACCOUNT_NOT_HOT' : ('Order Rejected: ' + err.message));
-        });
+                return adapter.getTick(exactCode)
+                    .catch(function () { return adapter.getLatestQuote(exactCode) || {}; })
+                    .then(function (quote) {
+                        var meta = typeof adapter.inferDecimalsAndPip === 'function'
+                            ? adapter.inferDecimalsAndPip(exactCode, quote.bid || quote.ask || 0)
+                            : { decimals: symInfo.decimals || 2, pipSize: symInfo.pipSize || 0.1 };
+                        var entry = sideUpper === 'BUY' ? (quote.ask || quote.bid || 0) : (quote.bid || quote.ask || 0);
+                        var stopLoss = entry > 0
+                            ? Number((sideUpper === 'BUY' ? (entry - slPips * meta.pipSize) : (entry + slPips * meta.pipSize)).toFixed(meta.decimals))
+                            : 0;
+                        var takeProfit = entry > 0
+                            ? Number((sideUpper === 'BUY' ? (entry + tpPips * meta.pipSize) : (entry - tpPips * meta.pipSize)).toFixed(meta.decimals))
+                            : 0;
+
+                        safeLog(
+                            '[TickerAll] POST /v1/accounts/' + info.accountId + '/orders -> ' +
+                            sideUpper + ' ' + lot + ' ' + exactCode +
+                            ' @ ' + (entry > 0 ? entry.toFixed(meta.decimals) : 'MKT') +
+                            ' | SL ' + (stopLoss || (slPips + 'p')) + ' | TP ' + (takeProfit || (tpPips + 'p')) + '...',
+                            'text-amber-400'
+                        );
+
+                        return adapter.placeOrder({
+                            symbol: exactCode,
+                            side: sideUpper,
+                            lotSize: lot,
+                            slPips: slPips,
+                            tpPips: tpPips,
+                            slPrice: stopLoss,
+                            tpPrice: takeProfit,
+                            liveQuote: quote,
+                            comment: 'PipTraderAI'
+                        }).then(function (fill) {
+                            safeLog('[TickerAll] Order Filled Ticket #' + fill.ticketId + ' (' + exactCode + ' ' + sideUpper + ' ' + lot + ' lot | SL ' + stopLoss + ' | TP ' + takeProfit + ')', 'text-buy');
+                            safeToast(sideUpper + ' Filled #' + fill.ticketId);
+                            var listRef = getLivePositionsRef();
+                            if (listRef) {
+                                listRef.unshift({
+                                    id: 'LIVE-' + fill.ticketId,
+                                    ticket: String(fill.ticketId),
+                                    pair: exactCode,
+                                    side: sideUpper,
+                                    lot: lot,
+                                    entry: fill.entryPrice || entry || 0,
+                                    sl: stopLoss,
+                                    tp: takeProfit,
+                                    pnl: 0,
+                                    broker: formatDisplayLabel(info),
+                                    isLiveApi: true
+                                });
+                                if (typeof window.renderPositions === 'function') window.renderPositions();
+                            }
+                            syncBrokerAccountAndPositions({ forceLog: true, source: 'Post-Order Sync' });
+                        });
+                    });
+            })
+            .catch(function (err) {
+                var errCode = err && err.bridgeErrorCode;
+                var isNotHot = errCode === 'BROKER_ACCOUNT_NOT_HOT';
+                var isRejected = errCode === 'BROKER_REJECTED';
+                if (isNotHot) {
+                    setCardErrorBadge(err);
+                    setInlineMt5Status('warn', '409 BROKER_ACCOUNT_NOT_HOT', err.message, true);
+                }
+                safeLog(
+                    (isRejected ? '[BROKER_REJECTED] ' : '[TickerAll ERROR] ') +
+                    'Order rejected (' + rawSymbol + '): ' + ((err && err.message) || err),
+                    'text-luminous'
+                );
+                safeToast(isNotHot ? '409 BROKER_ACCOUNT_NOT_HOT' : ((isRejected ? 'BROKER_REJECTED: ' : 'Order Rejected: ') + ((err && err.message) || 'Failed')));
+            });
     };
 
     // 1-Click Execute Institutional AI Setup -> POST /v1/accounts/{accountId}/orders
@@ -664,7 +754,7 @@
         if (sideUpper !== 'BUY' && sideUpper !== 'SELL') {
             return Promise.reject(new Error('Trade setup has no valid BUY/SELL direction.'));
         }
-        var rawSymbol = String(setup.symbol || setup.pair || 'XAUUSD').replace(/[^A-Za-z0-9._-]/g, '');
+        var rawSymbol = String(setup.symbol || setup.pair || 'XAUUSD').split('(')[0].trim();
         var lotEl = document.getElementById('ea-lot');
         var lot = Number(setup.volume || (lotEl && lotEl.value) || 0.01);
         if (!isFinite(lot) || lot <= 0) lot = 0.01;
@@ -682,58 +772,65 @@
             });
 
         return ensureConnectedPromise.then(function (info) {
-            var symInfo = adapter.resolveSymbol(rawSymbol);
-            var exactCode = symInfo ? symInfo.code : rawSymbol;
-            var accId = (info && info.accountId) || cfg.getTickerAllAccountId();
+            return ensureResolvedBrokerSymbol(rawSymbol, true).then(function (symInfo) {
+                var exactCode = symInfo.code;
+                var accId = (info && info.accountId) || cfg.getTickerAllAccountId();
 
-            safeLog(
-                '[AI 1-Click] POST /v1/accounts/' + accId + '/orders -> ' +
-                sideUpper + ' ' + lot + ' ' + exactCode +
-                (slPrice > 0 ? (' | SL ' + slPrice) : '') +
-                (tpPrice > 0 ? (' | TP ' + tpPrice) : '') + ' (Idempotency-Key UUID)...',
-                'text-amber-400'
-            );
+                safeLog(
+                    '[AI 1-Click] POST /v1/accounts/' + accId + '/orders -> ' +
+                    sideUpper + ' ' + lot + ' ' + exactCode +
+                    (slPrice > 0 ? (' | SL ' + slPrice) : '') +
+                    (tpPrice > 0 ? (' | TP ' + tpPrice) : '') + ' (Idempotency-Key UUID)...',
+                    'text-amber-400'
+                );
 
-            return adapter.placeOrder({
-                symbol: exactCode,
-                side: sideUpper,
-                lotSize: lot,
-                slPrice: slPrice > 0 ? slPrice : 0,
-                tpPrice: tpPrice > 0 ? tpPrice : 0,
-                referencePrice: entryPrice > 0 ? entryPrice : 0,
-                comment: 'PipTraderAI'
-            }).then(function (fill) {
-                safeLog('[AI 1-Click] ' + fill.statusMessage, 'text-buy');
-                safeToast('AI ' + sideUpper + ' Filled #' + fill.ticketId);
-                var listRef = getLivePositionsRef();
-                if (listRef) {
-                    var quote = adapter.getLatestQuote(exactCode);
-                    listRef.unshift({
-                        id: 'LIVE-' + fill.ticketId,
-                        ticket: String(fill.ticketId),
-                        pair: exactCode,
-                        side: sideUpper,
-                        lot: lot,
-                        entry: fill.entryPrice || entryPrice || (quote && (sideUpper === 'BUY' ? quote.ask : quote.bid)) || 0,
-                        sl: slPrice > 0 ? slPrice : 0,
-                        tp: tpPrice > 0 ? tpPrice : 0,
-                        pnl: 0,
-                        broker: formatDisplayLabel(info),
-                        isLiveApi: true
-                    });
-                    if (typeof window.renderPositions === 'function') window.renderPositions();
-                }
-                syncBrokerAccountAndPositions({ forceLog: true, source: 'Post-Order Sync' });
-                return fill;
-            }).catch(function (err) {
-                var isNotHot = err && err.bridgeErrorCode === 'BROKER_ACCOUNT_NOT_HOT';
-                if (isNotHot) {
-                    setCardErrorBadge(err);
-                    setInlineMt5Status('warn', '409 BROKER_ACCOUNT_NOT_HOT', err.message, true);
-                }
-                safeLog('[AI 1-Click ERROR] Order rejected (' + exactCode + '): ' + ((err && err.message) || err), 'text-luminous');
-                safeToast(isNotHot ? '409 BROKER_ACCOUNT_NOT_HOT' : ('Order Rejected: ' + ((err && err.message) || 'Failed')));
-                throw err;
+                return adapter.placeOrder({
+                    symbol: exactCode,
+                    side: sideUpper,
+                    lotSize: lot,
+                    slPrice: slPrice > 0 ? slPrice : 0,
+                    tpPrice: tpPrice > 0 ? tpPrice : 0,
+                    referencePrice: entryPrice > 0 ? entryPrice : 0,
+                    comment: 'PipTraderAI'
+                }).then(function (fill) {
+                    safeLog('[AI 1-Click] Filled Ticket #' + fill.ticketId + ' (' + exactCode + ' ' + sideUpper + ' ' + lot + ' lot)', 'text-buy');
+                    safeToast('AI ' + sideUpper + ' Filled #' + fill.ticketId);
+                    var listRef = getLivePositionsRef();
+                    if (listRef) {
+                        var quote = adapter.getLatestQuote(exactCode);
+                        listRef.unshift({
+                            id: 'LIVE-' + fill.ticketId,
+                            ticket: String(fill.ticketId),
+                            pair: exactCode,
+                            side: sideUpper,
+                            lot: lot,
+                            entry: fill.entryPrice || entryPrice || (quote && (sideUpper === 'BUY' ? quote.ask : quote.bid)) || 0,
+                            sl: slPrice > 0 ? slPrice : 0,
+                            tp: tpPrice > 0 ? tpPrice : 0,
+                            pnl: 0,
+                            broker: formatDisplayLabel(info),
+                            isLiveApi: true
+                        });
+                        if (typeof window.renderPositions === 'function') window.renderPositions();
+                    }
+                    syncBrokerAccountAndPositions({ forceLog: true, source: 'Post-Order Sync' });
+                    return fill;
+                }).catch(function (err) {
+                    var errCode = err && err.bridgeErrorCode;
+                    var isNotHot = errCode === 'BROKER_ACCOUNT_NOT_HOT';
+                    var isRejected = errCode === 'BROKER_REJECTED';
+                    if (isNotHot) {
+                        setCardErrorBadge(err);
+                        setInlineMt5Status('warn', '409 BROKER_ACCOUNT_NOT_HOT', err.message, true);
+                    }
+                    safeLog(
+                        (isRejected ? '[AI 1-Click BROKER_REJECTED] ' : '[AI 1-Click ERROR] ') +
+                        'Order rejected (' + exactCode + '): ' + ((err && err.message) || err),
+                        'text-luminous'
+                    );
+                    safeToast(isNotHot ? '409 BROKER_ACCOUNT_NOT_HOT' : ('Order Rejected: ' + ((err && err.message) || 'Failed')));
+                    throw err;
+                });
             });
         });
     };
@@ -815,76 +912,213 @@
     };
 
     // =========================================================================
-    // 2. SINGLE TRADING ROBOT LOOP ON TICKERALL CANDLES + BREAK-EVEN
+    // 2. LIVE MULTI-TIMEFRAME AUTO MT5 SCALPING ENGINE (4s POLL + isScanning LOCK)
     // =========================================================================
     function evaluateAndRunLiveRobotCycle() {
-        if (!adapter.isConnected() || typeof eaRunning === 'undefined' || !eaRunning || robotEaBusy) return;
-        robotEaBusy = true;
+        if (!adapter.isConnected() || typeof eaRunning === 'undefined' || !eaRunning || isScanning) return;
+        isScanning = true;
 
         var pairEl = document.getElementById('ea-pair');
-        var symbol = (pairEl && pairEl.value) || 'XAUUSD';
-        var symInfo = adapter.resolveSymbol(symbol);
-        var exactCode = symInfo ? symInfo.code : symbol;
+        var lotEl = document.getElementById('ea-lot');
+        var selectedRaw = (pairEl && pairEl.value) || 'XAUUSD';
+        var autoLot = Number(parseFloat(lotEl && lotEl.value) || 0.01);
+        if (!isFinite(autoLot) || autoLot <= 0) autoLot = 0.01;
+        var connInfo = adapter.getConnectionInfo();
+        var accId = (connInfo && connInfo.accountId) || cfg.getTickerAllAccountId();
 
-        adapter.getRates(exactCode, 'M1', 200)
-            .then(function (candles) {
-                var evalRes = adapter.evaluateRobotSignal(candles);
-                var latestBarTs = candles && candles.length >= 2 ? Number(candles[candles.length - 2].time || 0) : 0;
-                var listRef = getLivePositionsRef() || [];
+        ensureResolvedBrokerSymbol(selectedRaw, true)
+            .then(function (symInfo) {
+                var resolvedSymbol = symInfo.code;
+                var meta = typeof adapter.inferDecimalsAndPip === 'function'
+                    ? adapter.inferDecimalsAndPip(resolvedSymbol, symInfo.bid || 0)
+                    : { decimals: symInfo.decimals || 2, pipSize: symInfo.pipSize || 0.1 };
+                var decimals = meta.decimals;
+                var pipSize = meta.pipSize;
+                var isGold = typeof adapter.isGoldSymbol === 'function'
+                    ? adapter.isGoldSymbol(resolvedSymbol)
+                    : (resolvedSymbol.toUpperCase().indexOf('XAU') !== -1);
 
-                if (evalRes.signal === 'BUY' || evalRes.signal === 'SELL') {
-                    if (latestBarTs && latestBarTs === lastTradedCandleTs) {
-                        return;
-                    }
-                    if (listRef.length >= 3) {
-                        safeLog('[Robot] ' + exactCode + ' Signal: ' + evalRes.signal + ' (skipped — max 3 open positions)', 'text-amber-400');
-                        return;
-                    }
-                    lastTradedCandleTs = latestBarTs || Date.now();
-                    safeLog('[Robot] ' + exactCode + ' LIVE SIGNAL -> ' + evalRes.signal + ' | ' + evalRes.reason, evalRes.signal === 'BUY' ? 'text-buy' : 'text-luminous');
-                    window.openScalpPosition(evalRes.signal);
-                } else {
-                    var waitKey = exactCode + ':' + latestBarTs;
-                    if (waitKey !== lastLoggedWaitKey) {
-                        lastLoggedWaitKey = waitKey;
-                        safeLog('[Robot] ' + exactCode + ' M1 Scan -> WAIT (' + evalRes.reason + ')', 'text-slate-400');
-                    }
-                }
-            })
-            .then(function () {
-                var listRef = getLivePositionsRef() || [];
-                var quote = adapter.getLatestQuote(exactCode);
-                if (!quote) return;
-                var pipSize = (symInfo && symInfo.pipSize) || 0.01;
-                var decimals = (symInfo && symInfo.decimals) || 2;
-                var beTriggerDist = 6 * pipSize;
+                // 1) M1 candles (4h), 2) M5 candles (12h), 3) live quote, 4) live open positions
+                return Promise.all([
+                    adapter.getHistoricalCandles({ symbol: resolvedSymbol, timeframe: 'M1', hours: 4 }),
+                    adapter.getHistoricalCandles({ symbol: resolvedSymbol, timeframe: 'M5', hours: 12 }),
+                    adapter.getTick(resolvedSymbol),
+                    adapter.getOpenPositions()
+                ]).then(function (results) {
+                    var m1Candles = results[0] || [];
+                    var m5Candles = results[1] || [];
+                    var quote = results[2] || {};
+                    var remotePositions = Array.isArray(results[3]) ? results[3] : [];
 
-                listRef.forEach(function (pos) {
-                    if (!pos.isLiveApi || pos.pair !== exactCode || !pos.entry || breakEvenModifiedTickets[pos.ticket]) return;
-                    var curPrice = pos.side === 'BUY' ? quote.bid : quote.ask;
-                    var move = pos.side === 'BUY' ? (curPrice - pos.entry) : (pos.entry - curPrice);
-                    if (move >= beTriggerDist) {
-                        breakEvenModifiedTickets[pos.ticket] = true;
-                        var newSl = Number(pos.entry.toFixed(decimals));
-                        adapter.modifyPosition({
-                            ticket: pos.ticket,
-                            symbol: pos.pair,
-                            sl: newSl,
-                            tp: Number(pos.tp || 0),
-                            comment: 'PipTraderAI BE'
-                        }).then(function (modRes) {
-                            safeLog('[Robot BE] ' + modRes.statusMessage, 'text-buy');
-                        }).catch(function () {
-                            delete breakEvenModifiedTickets[pos.ticket];
+                    if (quote && (quote.bid > 0 || quote.ask > 0)) {
+                        updateQuoteStrip(symInfo, quote, selectedRaw);
+                    }
+                    applyRemotePositions(remotePositions, connInfo);
+
+                    var evalRes = adapter.evaluateScalpSignal(m1Candles, m5Candles);
+                    var bidStr = quote && quote.bid > 0 ? Number(quote.bid).toFixed(decimals) : '-';
+                    var askStr = quote && quote.ask > 0 ? Number(quote.ask).toFixed(decimals) : '-';
+                    var m5Info = evalRes.m5Ema20 != null && evalRes.m5Ema50 != null
+                        ? ('M5 ' + evalRes.m5Bias + ' (EMA20 ' + evalRes.m5Ema20.toFixed(decimals) + ' / EMA50 ' + evalRes.m5Ema50.toFixed(decimals) + ')')
+                        : ('M5 ' + evalRes.m5Bias);
+                    var m1Info = evalRes.m1Ema9 != null
+                        ? ('M1 EMA9 ' + evalRes.m1Ema9.toFixed(decimals) + ' | Close ' + Number(evalRes.lastM1Close || 0).toFixed(decimals))
+                        : ('M1 bars ' + m1Candles.length);
+
+                    // Break-even management on active tickets
+                    if (quote && quote.bid > 0 && quote.ask > 0) {
+                        var beTriggerDist = (isGold ? 15 : 6) * pipSize;
+                        remotePositions.forEach(function (pos) {
+                            if (!pos || pos.symbol !== resolvedSymbol || !pos.entry || breakEvenModifiedTickets[pos.ticket]) return;
+                            var curPrice = pos.side === 'BUY' ? quote.bid : quote.ask;
+                            var move = pos.side === 'BUY' ? (curPrice - pos.entry) : (pos.entry - curPrice);
+                            if (move >= beTriggerDist) {
+                                breakEvenModifiedTickets[pos.ticket] = true;
+                                var newSl = Number(pos.entry.toFixed(decimals));
+                                adapter.modifyPosition({
+                                    ticket: pos.ticket,
+                                    symbol: pos.symbol,
+                                    sl: newSl,
+                                    tp: Number(pos.tp || 0),
+                                    comment: 'PipTraderAI BE'
+                                }).then(function (modRes) {
+                                    safeLog('[EA BE] ' + modRes.statusMessage, 'text-buy');
+                                }).catch(function () {
+                                    delete breakEvenModifiedTickets[pos.ticket];
+                                });
+                            }
                         });
+                    }
+
+                    if (evalRes.signal === 'BUY' || evalRes.signal === 'SELL') {
+                        var side = evalRes.signal;
+                        var now = Date.now();
+                        var cooldownRemainingMs = EA_COOLDOWN_MS - (now - lastEaEntryTimestamp);
+
+                        if (remotePositions.length >= EA_MAX_OPEN_POSITIONS) {
+                            safeLog(
+                                '[EA Scan] ' + resolvedSymbol + ' SETUP ' + side + ' (' + evalRes.triggerType + ') skipped — max ' +
+                                EA_MAX_OPEN_POSITIONS + ' concurrent open positions (' + remotePositions.length + ' open).',
+                                'text-amber-400'
+                            );
+                            return;
+                        }
+                        if (cooldownRemainingMs > 0) {
+                            safeLog(
+                                '[EA Scan] ' + resolvedSymbol + ' SETUP ' + side + ' (' + evalRes.triggerType + ') paused — cooldown ' +
+                                Math.ceil(cooldownRemainingMs / 1000) + 's remaining.',
+                                'text-amber-400'
+                            );
+                            return;
+                        }
+                        if (evalRes.lastM1Time && evalRes.lastM1Time === lastTradedCandleTs) {
+                            return;
+                        }
+
+                        var entryPrice = side === 'BUY' ? Number(quote.ask || quote.bid || 0) : Number(quote.bid || quote.ask || 0);
+                        if (!isFinite(entryPrice) || entryPrice <= 0) {
+                            safeLog('[EA ERROR] ' + resolvedSymbol + ' live Bid/Ask quote unavailable — order skipped.', 'text-luminous');
+                            return;
+                        }
+
+                        // Enforce minimum stop distance of at least 15 pips ($1.50) on Gold
+                        var slPips = isGold ? 15 : 6;
+                        var tpPips = isGold ? 30 : 12;
+                        var stopLoss = side === 'BUY'
+                            ? Number((entryPrice - slPips * pipSize).toFixed(decimals))
+                            : Number((entryPrice + slPips * pipSize).toFixed(decimals));
+                        var takeProfit = side === 'BUY'
+                            ? Number((entryPrice + tpPips * pipSize).toFixed(decimals))
+                            : Number((entryPrice - tpPips * pipSize).toFixed(decimals));
+
+                        lastTradedCandleTs = evalRes.lastM1Time || now;
+                        lastEaEntryTimestamp = now;
+
+                        safeLog(
+                            '[EA SETUP] ' + resolvedSymbol + ' ' + side + ' DETECTED (' + evalRes.reason + ') | ' +
+                            'Entry ' + entryPrice.toFixed(decimals) + ' | SL ' + stopLoss.toFixed(decimals) +
+                            ' (' + slPips + 'p) | TP ' + takeProfit.toFixed(decimals) + ' (' + tpPips + 'p) | Vol ' + autoLot,
+                            side === 'BUY' ? 'text-buy' : 'text-luminous'
+                        );
+                        safeLog(
+                            '[EA ORDER] POST /v1/accounts/' + accId + '/orders -> ' +
+                            side + ' ' + autoLot + ' ' + resolvedSymbol + ' (SL ' + stopLoss + ', TP ' + takeProfit + ')...',
+                            'text-amber-400'
+                        );
+
+                        return adapter.placeOrder({
+                            symbol: resolvedSymbol,
+                            side: side,
+                            lotSize: autoLot,
+                            slPips: slPips,
+                            tpPips: tpPips,
+                            slPrice: stopLoss,
+                            tpPrice: takeProfit,
+                            liveQuote: quote,
+                            comment: 'PipTraderAI'
+                        }).then(function (fill) {
+                            safeLog(
+                                '[EA FILLED] Ticket #' + fill.ticketId + ' | ' + resolvedSymbol + ' ' + side + ' ' + autoLot +
+                                ' lot @ ' + (fill.entryPrice ? Number(fill.entryPrice).toFixed(decimals) : entryPrice.toFixed(decimals)) +
+                                ' | SL ' + stopLoss.toFixed(decimals) + ' | TP ' + takeProfit.toFixed(decimals),
+                                'text-buy'
+                            );
+                            safeToast('EA ' + side + ' Filled #' + fill.ticketId);
+                            var listRef = getLivePositionsRef();
+                            if (listRef) {
+                                listRef.unshift({
+                                    id: 'LIVE-' + fill.ticketId,
+                                    ticket: String(fill.ticketId),
+                                    pair: resolvedSymbol,
+                                    side: side,
+                                    lot: autoLot,
+                                    entry: fill.entryPrice || entryPrice,
+                                    sl: stopLoss,
+                                    tp: takeProfit,
+                                    pnl: 0,
+                                    broker: formatDisplayLabel(connInfo),
+                                    isLiveApi: true
+                                });
+                                if (typeof window.renderPositions === 'function') window.renderPositions();
+                            }
+                            syncBrokerAccountAndPositions({ forceLog: true, source: 'EA Fill Sync' });
+                        }).catch(function (orderErr) {
+                            // Release entry cooldown/bar lock if broker rejected the order
+                            lastEaEntryTimestamp = 0;
+                            lastTradedCandleTs = 0;
+                            var errCode = orderErr && orderErr.bridgeErrorCode;
+                            var prefix = errCode === 'BROKER_REJECTED' ? '[BROKER_REJECTED] ' : '[EA ORDER ERROR] ';
+                            if (errCode === 'BROKER_ACCOUNT_NOT_HOT') {
+                                setCardErrorBadge(orderErr);
+                                setInlineMt5Status('warn', '409 BROKER_ACCOUNT_NOT_HOT', orderErr.message, true);
+                            }
+                            safeLog(prefix + resolvedSymbol + ' ' + side + ' failed: ' + ((orderErr && orderErr.message) || orderErr), 'text-luminous');
+                            safeToast(errCode === 'BROKER_REJECTED' ? 'BROKER_REJECTED — check Journal' : ('EA Order Error: ' + ((orderErr && orderErr.message) || 'Failed')));
+                        });
+                    } else {
+                        var statusSig = [resolvedSymbol, evalRes.m5Bias, evalRes.lastM1Time || 0, remotePositions.length].join('|');
+                        if (statusSig !== lastLoggedWaitKey) {
+                            lastLoggedWaitKey = statusSig;
+                            safeLog(
+                                '[EA Scan] ' + resolvedSymbol + ' | Bid ' + bidStr + ' / Ask ' + askStr + ' | ' +
+                                m5Info + ' | ' + m1Info + ' | Open ' + remotePositions.length + '/' + EA_MAX_OPEN_POSITIONS +
+                                ' -> WAIT (' + evalRes.reason + ')',
+                                'text-slate-400'
+                            );
+                        }
                     }
                 });
             })
             .catch(function (err) {
-                safeLog('[Robot ERROR] Scan failed (' + exactCode + '): ' + err.message, 'text-luminous');
+                var errCode = err && err.bridgeErrorCode;
+                if (errCode === 'BROKER_ACCOUNT_NOT_HOT') {
+                    setCardErrorBadge(err);
+                    setInlineMt5Status('warn', '409 BROKER_ACCOUNT_NOT_HOT', err.message, true);
+                }
+                safeLog('[EA ERROR] Scan failed (' + selectedRaw + '): ' + ((err && err.message) || err), 'text-luminous');
             })
             .finally(function () {
-                robotEaBusy = false;
+                isScanning = false;
             });
     }
 
@@ -915,13 +1149,34 @@
         }
 
         var pairVal = (document.getElementById('ea-pair') && document.getElementById('ea-pair').value) || 'XAUUSD';
-        safeLog('[Robot] PipTraderAI Auto-Trade STARTED on ' + label + ' (' + pairVal + ' M1 live candles)', 'text-luminous');
-        safeToast('PipTraderAI Robot Auto-Trading Live');
-
         lastLoggedWaitKey = '';
+        lastResolvedSymbolDisplay = '';
         if (robotEaTimer) clearInterval(robotEaTimer);
-        evaluateAndRunLiveRobotCycle();
-        robotEaTimer = setInterval(evaluateAndRunLiveRobotCycle, 5000);
+
+        // Auto-resolve broker symbols via GET /v1/accounts/{accountId}/symbols before starting live 4s scan loop
+        adapter.getAvailableSymbols()
+            .then(function (symbols) {
+                if (symbols && symbols.length) {
+                    populateDynamicBrokerSymbols(symbols);
+                }
+            })
+            .catch(function () {})
+            .then(function () {
+                return ensureResolvedBrokerSymbol(pairVal, true);
+            })
+            .then(function (symInfo) {
+                if (typeof eaRunning === 'undefined' || !eaRunning) return;
+                var resolvedName = (symInfo && symInfo.code) || pairVal;
+                safeLog(
+                    '[EA STARTED] Live 4s Multi-Timeframe Scalper active on ' + label +
+                    ' | Symbol: ' + resolvedName + ' (M5 EMA20/50 + M1 EMA9 | Max ' + EA_MAX_OPEN_POSITIONS + ' pos | 60s cooldown)',
+                    'text-luminous'
+                );
+                safeToast('EA Active on ' + resolvedName + ' (4s live scan)');
+                evaluateAndRunLiveRobotCycle();
+                if (robotEaTimer) clearInterval(robotEaTimer);
+                robotEaTimer = setInterval(evaluateAndRunLiveRobotCycle, EA_POLL_INTERVAL_MS);
+            });
     };
 
     window.stopScalpingEA = function () {
@@ -929,7 +1184,7 @@
             clearInterval(robotEaTimer);
             robotEaTimer = null;
         }
-        robotEaBusy = false;
+        isScanning = false;
         if (typeof originalStopEA === 'function') {
             return originalStopEA.apply(this, arguments);
         }
