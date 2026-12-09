@@ -10,6 +10,7 @@ import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
@@ -52,14 +53,34 @@ class AiBridgeRepository {
         )
     }
 
+    private val chartSetupSchema = Schema.obj(
+        properties = mapOf(
+            "marketBias" to Schema.string("Overall institutional market bias: BULLISH, BEARISH, or NEUTRAL"),
+            "direction" to Schema.enumeration(listOf("BUY", "SELL"), "Actionable MT5 execution direction"),
+            "entryPrice" to Schema.double("Recommended numeric entry price level"),
+            "stopLoss" to Schema.double("Recommended numeric stop loss (SL) price level"),
+            "takeProfit" to Schema.double("Recommended numeric take profit (TP) price level"),
+            "reasoning" to Schema.string(
+                "Concise Smart Money Concepts institutional reasoning citing Key Liquidity Sweep, Order Block, and Fair Value Gap (FVG)"
+            ),
+            "confidence" to Schema.string("Setup confluence grade such as HIGH, MEDIUM, or A+ INSTITUTIONAL")
+        ),
+        optionalProperties = listOf("confidence")
+    )
+
     private fun createModel(
         modelName: String,
         level: ThinkingLevel,
-        systemInstruction: Content? = null
+        systemInstruction: Content? = null,
+        structuredChartSchema: Schema? = null
     ): GenerativeModel = Firebase.ai.generativeModel(
         modelName = modelName,
         generationConfig = generationConfig {
-            maxOutputTokens = 2048
+            maxOutputTokens = if (structuredChartSchema != null) 4096 else 2048
+            if (structuredChartSchema != null) {
+                responseMimeType = "application/json"
+                responseSchema = structuredChartSchema
+            }
             thinkingConfig = thinkingConfig {
                 thinkingLevel = level
             }
@@ -68,11 +89,11 @@ class AiBridgeRepository {
     )
 
     private val primaryAnalysisModel by lazy {
-        createModel(PRIMARY_MODEL, ThinkingLevel.LOW)
+        createModel(PRIMARY_MODEL, ThinkingLevel.LOW, structuredChartSchema = chartSetupSchema)
     }
 
     private val fallbackAnalysisModel by lazy {
-        createModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL)
+        createModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, structuredChartSchema = chartSetupSchema)
     }
 
     private val primaryChatModel by lazy {
@@ -117,9 +138,17 @@ class AiBridgeRepository {
             ?.takeIf { it.isNotBlank() }
             ?.let { decodeScaledBitmap(it) }
 
-        val promptText = "Provide a concise, structured institutional SMC (Smart Money Concepts) trade setup " +
-            "for $pair on the $timeframe timeframe. Include: Market Bias, Key Order Block / Liquidity Sweep zone, " +
-            "Entry, TP1, TP2, and Stop Loss. Keep it brief and formatted cleanly with bold labels."
+        val promptText = buildString {
+            append("You are an institutional Smart Money Concepts (SMC) chart analyst for PipTraderAI. ")
+            append("Analyze the ")
+            append(if (bitmap != null) "attached chart screenshot for " else "current institutional market structure for ")
+            append("$pair on the $timeframe timeframe. ")
+            append("Return ONLY valid JSON matching the schema with: marketBias (BULLISH/BEARISH/NEUTRAL), ")
+            append("direction (BUY or SELL), numeric entryPrice, stopLoss (SL), takeProfit (TP) using realistic ")
+            append("price precision for $pair (and consistent with BUY: stopLoss < entryPrice < takeProfit, ")
+            append("or SELL: takeProfit < entryPrice < stopLoss), concise SMC reasoning covering Key Liquidity, ")
+            append("Order Block, and FVG zones, and confidence grade.")
+        }
 
         val prompt = content {
             text(promptText)

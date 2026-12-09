@@ -439,44 +439,87 @@
         return list.map(normalizePositionItem).filter(Boolean);
     }
 
+    function getCurrencySymbol(currencyCode) {
+        var code = String(currencyCode || 'USD').trim().toUpperCase();
+        var map = {
+            USD: '$',
+            GBP: '£',
+            EUR: '€',
+            JPY: '¥',
+            CNY: '¥',
+            CHF: 'CHF ',
+            AUD: 'A$',
+            CAD: 'C$',
+            NZD: 'NZ$',
+            ZAR: 'R',
+            KES: 'KSh ',
+            NGN: '₦',
+            INR: '₹',
+            HKD: 'HK$',
+            SGD: 'S$'
+        };
+        return map[code] || (code ? code + ' ' : '$');
+    }
+
+    function pickDefined() {
+        for (var i = 0; i < arguments.length; i++) {
+            var v = arguments[i];
+            if (v !== undefined && v !== null && v !== '') return v;
+        }
+        return undefined;
+    }
+
     function parseAccountResponse(rawData, accountId, requestedMode) {
         var root = rawData && typeof rawData === 'object' ? rawData : {};
-        var acc = (root.account && typeof root.account === 'object')
+        var info = (root.account && typeof root.account === 'object')
             ? root.account
             : ((root.data && typeof root.data === 'object' && !Array.isArray(root.data)) ? root.data : root);
-        var metrics = (acc.metrics && typeof acc.metrics === 'object')
-            ? acc.metrics
-            : ((acc.summary && typeof acc.summary === 'object') ? acc.summary : acc);
+        if (info && typeof info === 'object' && info.account && typeof info.account === 'object') {
+            info = info.account;
+        }
+        var metrics = (info.metrics && typeof info.metrics === 'object')
+            ? info.metrics
+            : ((info.summary && typeof info.summary === 'object') ? info.summary : null);
 
-        var rawBalance = pickField(metrics, ['balance', 'Balance']) !== undefined
-            ? pickField(metrics, ['balance', 'Balance'])
-            : pickField(acc, ['balance', 'Balance']);
-        var rawEquity = pickField(metrics, ['equity', 'Equity']) !== undefined
-            ? pickField(metrics, ['equity', 'Equity'])
-            : pickField(acc, ['equity', 'Equity']);
-        var rawMargin = pickField(metrics, ['margin', 'usedMargin', 'Margin']) !== undefined
-            ? pickField(metrics, ['margin', 'usedMargin', 'Margin'])
-            : pickField(acc, ['margin', 'usedMargin', 'Margin']);
-        var rawFreeMargin = pickField(metrics, ['freeMargin', 'marginFree', 'free_margin', 'FreeMargin']) !== undefined
-            ? pickField(metrics, ['freeMargin', 'marginFree', 'free_margin', 'FreeMargin'])
-            : pickField(acc, ['freeMargin', 'marginFree', 'free_margin', 'FreeMargin']);
-        var rawProfit = pickField(metrics, ['unrealizedPnl', 'profit', 'floatingPnl', 'pnl', 'Profit']) !== undefined
-            ? pickField(metrics, ['unrealizedPnl', 'profit', 'floatingPnl', 'pnl', 'Profit'])
-            : pickField(acc, ['unrealizedPnl', 'profit', 'floatingPnl', 'pnl', 'Profit']);
+        var rawBalance = pickDefined(
+            pickField(info, ['balance', 'Balance']),
+            metrics ? pickField(metrics, ['balance', 'Balance']) : undefined,
+            pickField(root, ['balance', 'Balance'])
+        );
+        var rawEquity = pickDefined(
+            pickField(info, ['equity', 'Equity']),
+            metrics ? pickField(metrics, ['equity', 'Equity']) : undefined,
+            pickField(root, ['equity', 'Equity'])
+        );
+        var rawMargin = pickDefined(
+            pickField(info, ['margin', 'usedMargin', 'Margin']),
+            metrics ? pickField(metrics, ['margin', 'usedMargin', 'Margin']) : undefined,
+            pickField(root, ['margin', 'usedMargin', 'Margin'])
+        );
+        var rawFreeMargin = pickDefined(
+            pickField(info, ['freeMargin', 'marginFree', 'free_margin', 'FreeMargin']),
+            metrics ? pickField(metrics, ['freeMargin', 'marginFree', 'free_margin', 'FreeMargin']) : undefined,
+            pickField(root, ['freeMargin', 'marginFree', 'free_margin', 'FreeMargin'])
+        );
+        var rawProfit = pickDefined(
+            pickField(info, ['unrealizedPnl', 'profit', 'floatingPnl', 'pnl', 'Profit']),
+            metrics ? pickField(metrics, ['unrealizedPnl', 'profit', 'floatingPnl', 'pnl', 'Profit']) : undefined,
+            pickField(root, ['unrealizedPnl', 'profit', 'floatingPnl', 'pnl', 'Profit'])
+        );
 
-        var balance = Number(rawBalance);
-        var equity = Number(rawEquity);
-        var margin = Number(rawMargin);
-        var freeMargin = Number(rawFreeMargin);
-        var unrealizedPnl = Number(rawProfit);
+        var balance = rawBalance !== undefined ? Number(rawBalance) : NaN;
+        var equity = rawEquity !== undefined ? Number(rawEquity) : NaN;
+        var margin = rawMargin !== undefined ? Number(rawMargin) : NaN;
+        var freeMargin = rawFreeMargin !== undefined ? Number(rawFreeMargin) : NaN;
+        var unrealizedPnl = rawProfit !== undefined ? Number(rawProfit) : NaN;
 
-        var safeBalance = isFinite(balance) ? balance : (isFinite(equity) ? equity : 0);
+        var safeBalance = isFinite(balance) ? balance : 0;
         var safeEquity = isFinite(equity) ? equity : safeBalance;
         var safeMargin = isFinite(margin) ? margin : 0;
         var safeFreeMargin = isFinite(freeMargin) ? freeMargin : Math.max(0, safeEquity - safeMargin);
 
         var positions = normalizePositionsList(
-            pickField(acc, ['positions', 'openPositions', 'open_positions']) ||
+            pickField(info, ['positions', 'openPositions', 'open_positions']) ||
             pickField(root, ['positions', 'openPositions', 'open_positions']) ||
             []
         );
@@ -488,19 +531,27 @@
                 : Number((safeEquity - safeBalance).toFixed(2)));
 
         var serverName = String(
-            pickField(acc, ['server', 'brokerServer', 'broker', 'brokerName', 'name', 'platform']) ||
+            pickField(info, ['server', 'brokerServer', 'broker', 'brokerName', 'name', 'platform']) ||
             pickField(root, ['server', 'broker']) ||
             (String(accountId) === DEFAULT_ACCOUNT_ID ? 'JustMarkets-Demo' : 'TickerAll MT5')
         );
-        var rawLoginField = pickField(acc, ['login', 'accountNumber', 'mt5Login', 'externalAccountId', 'brokerAccountNumber', 'number']);
+        var rawLoginField = pickDefined(
+            pickField(info, ['login', 'accountNumber', 'mt5Login', 'externalAccountId', 'brokerAccountNumber', 'number']),
+            pickField(root, ['login', 'accountNumber', 'mt5Login'])
+        );
         var loginVal = rawLoginField != null && String(rawLoginField).trim() !== ''
             ? String(rawLoginField).trim()
             : (String(accountId) === DEFAULT_ACCOUNT_ID ? '6868' : String(accountId));
         var maskedLogin = '****' + (loginVal.length >= 4 ? loginVal.slice(-4) : loginVal);
         var displayLabel = serverName + ' (' + maskedLogin + ')';
 
-        var currency = String(pickField(acc, ['currency', 'Currency']) || 'USD').toUpperCase();
-        var accountTypeRaw = String(pickField(acc, ['accountType', 'environment', 'tradeMode', 'mode']) || '').toUpperCase();
+        var rawCurrency = pickDefined(
+            pickField(info, ['currency', 'Currency']),
+            metrics ? pickField(metrics, ['currency', 'Currency']) : undefined,
+            pickField(root, ['currency', 'Currency'])
+        );
+        var currency = String(rawCurrency || 'USD').trim().toUpperCase() || 'USD';
+        var accountTypeRaw = String(pickField(info, ['accountType', 'environment', 'tradeMode', 'mode']) || '').toUpperCase();
         var isDemo = accountTypeRaw.indexOf('DEMO') !== -1 || serverName.toUpperCase().indexOf('DEMO') !== -1;
         var mode = requestedMode || (isDemo ? 'Demo' : (accountTypeRaw.indexOf('LIVE') !== -1 || accountTypeRaw.indexOf('REAL') !== -1 ? 'Live' : 'Demo'));
 
@@ -518,7 +569,8 @@
             freeMargin: safeFreeMargin,
             unrealizedPnl: safePnl,
             currency: currency,
-            status: String(pickField(acc, ['status', 'connectionStatus', 'state']) || 'CONNECTED'),
+            currencySymbol: getCurrencySymbol(currency),
+            status: String(pickField(info, ['status', 'connectionStatus', 'state']) || 'CONNECTED'),
             proxyUrl: getBaseUrl(),
             positions: positions
         };
@@ -1229,14 +1281,19 @@
             if (activeProvider) activeProvider.unsubscribeTicks();
         },
 
+        getCurrencySymbol: getCurrencySymbol,
+
         placeOrder: function (order) {
             if (!activeProvider) return Promise.reject(new Error('TickerAll account is not connected.'));
             var symInfo = adapter.resolveSymbol(order.symbol);
             var exactCode = symInfo ? symInfo.code : order.symbol;
             var cachedQuote = latestQuotes[exactCode] || symInfo || {};
             var hasCachedPrice = Boolean(cachedQuote && (cachedQuote.ask || cachedQuote.bid));
+            var explicitSl = Number(order.slPrice);
+            var explicitTp = Number(order.tpPrice);
+            var hasExplicitLevels = isFinite(explicitSl) && explicitSl > 0 && isFinite(explicitTp) && explicitTp > 0;
 
-            var quotePromise = hasCachedPrice
+            var quotePromise = (hasCachedPrice || hasExplicitLevels)
                 ? Promise.resolve(cachedQuote)
                 : activeProvider.getTick(exactCode).then(function (t) {
                     if (t && t.bid > 0) latestQuotes[t.symbol] = t;
@@ -1244,18 +1301,25 @@
                 }).catch(function () { return {}; });
 
             return quotePromise.then(function (quote) {
-                var refPrice = order.side === 'BUY' ? (quote.ask || quote.bid || 0) : (quote.bid || quote.ask || 0);
-                var meta = inferDecimalsAndPip(exactCode, refPrice);
+                var sideUpper = String(order.side || 'BUY').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
+                var refPrice = sideUpper === 'BUY'
+                    ? (quote.ask || quote.bid || Number(order.referencePrice) || 0)
+                    : (quote.bid || quote.ask || Number(order.referencePrice) || 0);
+                var meta = inferDecimalsAndPip(exactCode, refPrice || explicitSl || explicitTp || 0);
                 var pipSize = (symInfo && symInfo.pipSize) || meta.pipSize || 0.01;
                 var decimals = (symInfo && symInfo.decimals) || meta.decimals || 2;
                 var slDist = (order.slPips || 6) * pipSize;
                 var tpDist = (order.tpPips || 12) * pipSize;
-                var slPrice = refPrice > 0 ? Number((order.side === 'BUY' ? refPrice - slDist : refPrice + slDist).toFixed(decimals)) : 0;
-                var tpPrice = refPrice > 0 ? Number((order.side === 'BUY' ? refPrice + tpDist : refPrice - tpDist).toFixed(decimals)) : 0;
+                var slPrice = (isFinite(explicitSl) && explicitSl > 0)
+                    ? Number(explicitSl.toFixed(decimals))
+                    : (refPrice > 0 ? Number((sideUpper === 'BUY' ? refPrice - slDist : refPrice + slDist).toFixed(decimals)) : 0);
+                var tpPrice = (isFinite(explicitTp) && explicitTp > 0)
+                    ? Number(explicitTp.toFixed(decimals))
+                    : (refPrice > 0 ? Number((sideUpper === 'BUY' ? refPrice + tpDist : refPrice - tpDist).toFixed(decimals)) : 0);
 
                 return activeProvider.placeOrder({
                     symbol: exactCode,
-                    side: order.side,
+                    side: sideUpper,
                     lotSize: Math.max((symInfo && symInfo.minLot) || 0.01, Number(order.lotSize || 0.01)),
                     slPips: order.slPips || 6,
                     tpPips: order.tpPips || 12,

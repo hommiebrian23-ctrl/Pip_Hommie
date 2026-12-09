@@ -46,6 +46,7 @@
     var robotEaBusy = false;
     var lastTradedCandleTs = 0;
     var lastLoggedWaitKey = '';
+    var lastLoggedAccountSyncSig = '';
     var breakEvenModifiedTickets = {};
     var activeTickSymbol = null;
 
@@ -245,37 +246,82 @@
         if (typeof window.renderPositions === 'function') window.renderPositions();
     }
 
-    function syncBrokerAccountAndPositions() {
+    function getCurrencySymbol(currencyCode) {
+        if (typeof adapter.getCurrencySymbol === 'function') {
+            return adapter.getCurrencySymbol(currencyCode);
+        }
+        var code = String(currencyCode || 'USD').trim().toUpperCase();
+        var map = { USD: '$', GBP: '£', EUR: '€', JPY: '¥', CHF: 'CHF ', AUD: 'A$', CAD: 'C$', NZD: 'NZ$' };
+        return map[code] || (code ? code + ' ' : '$');
+    }
+
+    function applyAccountMetricsToUi(bal, opts) {
+        if (!bal || typeof bal !== 'object') return;
+        var forceLog = Boolean(opts && opts.forceLog);
+        var sourceLabel = (opts && opts.source) || 'Sync';
+        var currency = String(bal.currency || 'USD').trim().toUpperCase() || 'USD';
+        var sym = bal.currencySymbol || getCurrencySymbol(currency);
+        var balanceVal = isFinite(Number(bal.balance)) ? Number(bal.balance) : 0;
+        var equityVal = isFinite(Number(bal.equity)) ? Number(bal.equity) : balanceVal;
+        var marginVal = isFinite(Number(bal.margin)) ? Number(bal.margin) : 0;
+        var unrealizedVal = isFinite(Number(bal.unrealizedPnl))
+            ? Number(bal.unrealizedPnl)
+            : Number((equityVal - balanceVal).toFixed(2));
+
+        window.PipTraderAccountCurrency = currency;
+        window.PipTraderCurrencySymbol = sym;
+
+        var balEl = document.getElementById('ea-balance');
+        var pnlEl = document.getElementById('ea-pnl');
+        if (typeof accountBalance !== 'undefined') {
+            accountBalance = Number(equityVal.toFixed(2));
+        }
+        if (balEl) {
+            balEl.textContent = sym + equityVal.toLocaleString('en-US', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+        }
+        if (pnlEl) {
+            pnlEl.textContent = (unrealizedVal >= 0 ? '+' : '-') + sym + Math.abs(unrealizedVal).toFixed(2);
+            pnlEl.className = unrealizedVal >= 0 ? 'pnl-pos' : 'pnl-neg';
+        }
+
+        var label = formatDisplayLabel(bal);
+        updateModalAccountStrip(bal);
+        setInlineMt5Status(
+            'ok',
+            'Connected • ' + label,
+            'Balance: ' + balanceVal.toFixed(2) + ' ' + currency +
+            ' | Equity: ' + equityVal.toFixed(2) + ' ' + currency +
+            ' | Margin: ' + marginVal.toFixed(2),
+            false
+        );
+
+        var syncSig = [bal.accountId || '', balanceVal.toFixed(2), equityVal.toFixed(2), marginVal.toFixed(2), currency].join('|');
+        if (forceLog || syncSig !== lastLoggedAccountSyncSig) {
+            lastLoggedAccountSyncSig = syncSig;
+            safeLog(
+                '[TickerAll] ' + sourceLabel + ' (' + label + ') | Balance: ' +
+                sym + balanceVal.toFixed(2) + ' ' + currency +
+                ' | Equity: ' + sym + equityVal.toFixed(2) + ' ' + currency +
+                ' | Margin: ' + marginVal.toFixed(2),
+                'text-buy'
+            );
+        }
+    }
+
+    function syncBrokerAccountAndPositions(opts) {
         if (!adapter.isConnected()) return;
         adapter.getAccountBalance().then(function (bal) {
-            var balEl = document.getElementById('ea-balance');
-            var pnlEl = document.getElementById('ea-pnl');
-            var shownEquity = typeof bal.equity === 'number' && bal.equity > 0 ? bal.equity : bal.balance;
-            if (typeof shownEquity === 'number') {
-                if (typeof accountBalance !== 'undefined') {
-                    accountBalance = Number(shownEquity.toFixed(2));
-                }
-                if (balEl) {
-                    balEl.textContent = '$' + shownEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                }
-            }
-            if (pnlEl && typeof bal.unrealizedPnl === 'number') {
-                var u = bal.unrealizedPnl;
-                pnlEl.textContent = (u >= 0 ? '+' : '-') + '$' + Math.abs(u).toFixed(2);
-                pnlEl.className = u >= 0 ? 'pnl-pos' : 'pnl-neg';
-            }
-            var label = formatDisplayLabel(bal);
-            updateModalAccountStrip(bal);
-            setInlineMt5Status(
-                'ok',
-                'Connected • ' + label,
-                'Balance: ' + Number(bal.balance || 0).toFixed(2) + ' ' + (bal.currency || 'USD') +
-                ' | Equity: ' + Number(bal.equity || bal.balance || 0).toFixed(2) + ' ' + (bal.currency || 'USD') +
-                ' | Margin: ' + Number(bal.margin || 0).toFixed(2),
-                false
-            );
+            applyAccountMetricsToUi(bal, {
+                forceLog: Boolean(opts && opts.forceLog),
+                source: (opts && opts.source) || 'Live Account Sync'
+            });
             if (Array.isArray(bal.positions) && bal.positions.length) {
                 applyRemotePositions(bal.positions, bal);
+            } else if (typeof window.renderPositions === 'function') {
+                window.renderPositions();
             }
         }).catch(function (err) {
             if (err && err.bridgeErrorCode === 'BROKER_ACCOUNT_NOT_HOT') {
@@ -429,12 +475,16 @@
                 connectBtn.className = 'luminous-cta';
                 connectBtn.textContent = 'Sync Account';
             }
+            var balNum = isFinite(Number(info.balance)) ? Number(info.balance) : 0;
+            var eqNum = isFinite(Number(info.equity)) ? Number(info.equity) : balNum;
+            var margNum = isFinite(Number(info.margin)) ? Number(info.margin) : 0;
+            var currCode = String(info.currency || 'USD').trim().toUpperCase() || 'USD';
             setInlineMt5Status(
                 'ok',
                 'Connected • ' + label,
-                'Balance: ' + Number(info.balance || 0).toFixed(2) + ' ' + (info.currency || 'USD') +
-                ' | Equity: ' + Number(info.equity || info.balance || 0).toFixed(2) + ' ' + (info.currency || 'USD') +
-                ' | Margin: ' + Number(info.margin || 0).toFixed(2),
+                'Balance: ' + balNum.toFixed(2) + ' ' + currCode +
+                ' | Equity: ' + eqNum.toFixed(2) + ' ' + currCode +
+                ' | Margin: ' + margNum.toFixed(2),
                 false
             );
         } else {
@@ -482,19 +532,7 @@
         }
 
         syncHeaderForLiveApi(info);
-        updateModalAccountStrip(info);
-
-        var balEl = document.getElementById('ea-balance');
-        if (balEl) {
-            var shownBal = typeof info.equity === 'number' && info.equity > 0 ? info.equity : Number(info.balance || 0);
-            balEl.textContent = '$' + shownBal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        }
-        var pnlEl = document.getElementById('ea-pnl');
-        if (pnlEl && typeof info.unrealizedPnl === 'number') {
-            var u = info.unrealizedPnl;
-            pnlEl.textContent = (u >= 0 ? '+' : '-') + '$' + Math.abs(u).toFixed(2);
-            pnlEl.className = u >= 0 ? 'pnl-pos' : 'pnl-neg';
-        }
+        applyAccountMetricsToUi(info, { forceLog: true, source: 'Connected (200 OK)' });
 
         if (Array.isArray(info.positions)) {
             applyRemotePositions(info.positions, info);
@@ -502,13 +540,6 @@
             window.renderPositions();
         }
 
-        safeLog(
-            '[TickerAll] Connected (200 OK): ' + label +
-            ' | Balance: ' + Number(info.balance || 0).toFixed(2) +
-            ' | Equity: ' + Number(info.equity || info.balance || 0).toFixed(2) +
-            ' | Margin: ' + Number(info.margin || 0).toFixed(2) + ' ' + (info.currency || 'USD'),
-            'text-buy'
-        );
         if (!silentToast) {
             safeToast('Connected • ' + label);
         }
@@ -538,6 +569,7 @@
         if (balanceSyncTimer) clearInterval(balanceSyncTimer);
         balanceSyncTimer = null;
         activeTickSymbol = null;
+        lastLoggedAccountSyncSig = '';
         breakEvenModifiedTickets = {};
         if (typeof eaRunning !== 'undefined' && eaRunning && typeof window.stopScalpingEA === 'function') {
             window.stopScalpingEA();
@@ -620,6 +652,89 @@
             }
             safeLog('[TickerAll ERROR] Order rejected (' + exactCode + '): ' + err.message, 'text-luminous');
             safeToast(isNotHot ? '409 BROKER_ACCOUNT_NOT_HOT' : ('Order Rejected: ' + err.message));
+        });
+    };
+
+    // 1-Click Execute Institutional AI Setup -> POST /v1/accounts/{accountId}/orders
+    window.executeAiSetupOnMt5 = function (setup) {
+        if (!setup || typeof setup !== 'object') {
+            return Promise.reject(new Error('Invalid AI trade setup.'));
+        }
+        var sideUpper = String(setup.direction || setup.side || '').trim().toUpperCase();
+        if (sideUpper !== 'BUY' && sideUpper !== 'SELL') {
+            return Promise.reject(new Error('Trade setup has no valid BUY/SELL direction.'));
+        }
+        var rawSymbol = String(setup.symbol || setup.pair || 'XAUUSD').replace(/[^A-Za-z0-9._-]/g, '');
+        var lotEl = document.getElementById('ea-lot');
+        var lot = Number(setup.volume || (lotEl && lotEl.value) || 0.01);
+        if (!isFinite(lot) || lot <= 0) lot = 0.01;
+        var slPrice = Number(setup.stopLoss || setup.sl || 0);
+        var tpPrice = Number(setup.takeProfit || setup.tp || 0);
+        var entryPrice = Number(setup.entryPrice || setup.entry || 0);
+
+        var ensureConnectedPromise = adapter.isConnected()
+            ? Promise.resolve(adapter.getConnectionInfo())
+            : connectToTickerAllAccount({ isStartup: false }).then(function (info) {
+                if (!info || !adapter.isConnected()) {
+                    throw new Error('Connect your TickerAll MT5 account first.');
+                }
+                return info;
+            });
+
+        return ensureConnectedPromise.then(function (info) {
+            var symInfo = adapter.resolveSymbol(rawSymbol);
+            var exactCode = symInfo ? symInfo.code : rawSymbol;
+            var accId = (info && info.accountId) || cfg.getTickerAllAccountId();
+
+            safeLog(
+                '[AI 1-Click] POST /v1/accounts/' + accId + '/orders -> ' +
+                sideUpper + ' ' + lot + ' ' + exactCode +
+                (slPrice > 0 ? (' | SL ' + slPrice) : '') +
+                (tpPrice > 0 ? (' | TP ' + tpPrice) : '') + ' (Idempotency-Key UUID)...',
+                'text-amber-400'
+            );
+
+            return adapter.placeOrder({
+                symbol: exactCode,
+                side: sideUpper,
+                lotSize: lot,
+                slPrice: slPrice > 0 ? slPrice : 0,
+                tpPrice: tpPrice > 0 ? tpPrice : 0,
+                referencePrice: entryPrice > 0 ? entryPrice : 0,
+                comment: 'PipTraderAI'
+            }).then(function (fill) {
+                safeLog('[AI 1-Click] ' + fill.statusMessage, 'text-buy');
+                safeToast('AI ' + sideUpper + ' Filled #' + fill.ticketId);
+                var listRef = getLivePositionsRef();
+                if (listRef) {
+                    var quote = adapter.getLatestQuote(exactCode);
+                    listRef.unshift({
+                        id: 'LIVE-' + fill.ticketId,
+                        ticket: String(fill.ticketId),
+                        pair: exactCode,
+                        side: sideUpper,
+                        lot: lot,
+                        entry: fill.entryPrice || entryPrice || (quote && (sideUpper === 'BUY' ? quote.ask : quote.bid)) || 0,
+                        sl: slPrice > 0 ? slPrice : 0,
+                        tp: tpPrice > 0 ? tpPrice : 0,
+                        pnl: 0,
+                        broker: formatDisplayLabel(info),
+                        isLiveApi: true
+                    });
+                    if (typeof window.renderPositions === 'function') window.renderPositions();
+                }
+                syncBrokerAccountAndPositions({ forceLog: true, source: 'Post-Order Sync' });
+                return fill;
+            }).catch(function (err) {
+                var isNotHot = err && err.bridgeErrorCode === 'BROKER_ACCOUNT_NOT_HOT';
+                if (isNotHot) {
+                    setCardErrorBadge(err);
+                    setInlineMt5Status('warn', '409 BROKER_ACCOUNT_NOT_HOT', err.message, true);
+                }
+                safeLog('[AI 1-Click ERROR] Order rejected (' + exactCode + '): ' + ((err && err.message) || err), 'text-luminous');
+                safeToast(isNotHot ? '409 BROKER_ACCOUNT_NOT_HOT' : ('Order Rejected: ' + ((err && err.message) || 'Failed')));
+                throw err;
+            });
         });
     };
 
@@ -1180,13 +1295,16 @@
             box.textContent = '';
             return;
         }
-        var curr = info.currency || 'USD';
+        var curr = String(info.currency || 'USD').trim().toUpperCase() || 'USD';
+        var balNum = isFinite(Number(info.balance)) ? Number(info.balance) : 0;
+        var eqNum = isFinite(Number(info.equity)) ? Number(info.equity) : balNum;
+        var margNum = isFinite(Number(info.margin)) ? Number(info.margin) : 0;
         var lines = [];
         lines.push('Account: ' + formatDisplayLabel(info) + ' • ID ' + (info.accountId || ''));
         lines.push(
-            'Balance: ' + Number(info.balance || 0).toFixed(2) + ' ' + curr +
-            ' | Equity: ' + Number(info.equity || info.balance || 0).toFixed(2) + ' ' + curr +
-            ' | Margin: ' + Number(info.margin || 0).toFixed(2)
+            'Balance: ' + balNum.toFixed(2) + ' ' + curr +
+            ' | Equity: ' + eqNum.toFixed(2) + ' ' + curr +
+            ' | Margin: ' + margNum.toFixed(2)
         );
         box.textContent = lines.join('\n');
         box.className = 'acct-box show';
