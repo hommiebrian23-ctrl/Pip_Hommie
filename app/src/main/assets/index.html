@@ -1839,16 +1839,12 @@
             return new GoogleGenAI({ apiKey });
         }
 
-        function buildInstitutionalChartPrompt(pair, tf, hasImage) {
+        function buildInstitutionalChartPrompt(pair, timeframe) {
             return (
-                'You are an institutional Smart Money Concepts (SMC) chart analyst for PipTraderAI. ' +
-                'Analyze the ' + (hasImage ? 'attached chart screenshot for ' : 'institutional market structure for ') +
-                pair + ' on the ' + tf + ' timeframe. ' +
-                'Return ONLY a valid JSON object (no markdown fences) with these exact keys: ' +
-                '{"marketBias":"BULLISH|BEARISH|NEUTRAL","direction":"BUY|SELL","entryPrice":0,' +
-                '"stopLoss":0,"takeProfit":0,"reasoning":"Concise SMC reasoning covering Key Liquidity Sweep, Order Block, and FVG","confidence":"HIGH|MEDIUM|A+ INSTITUTIONAL"}. ' +
-                'Ensure numeric entryPrice, stopLoss, and takeProfit use realistic price precision for ' + pair +
-                ' (for BUY: stopLoss < entryPrice < takeProfit; for SELL: takeProfit < entryPrice < stopLoss).'
+                'Analyze this ' + pair + ' (' + timeframe + ') setup using Smart Money Concepts ' +
+                '(Liquidity, Order Blocks, FVG, market structure). Return strict JSON with keys: ' +
+                'bias, direction (BUY or SELL), entry (number), stopLoss (number), takeProfit (number), ' +
+                'confidence (number), reasoning (string).'
             );
         }
 
@@ -1857,21 +1853,21 @@
             if (typeof rawBody === 'string') {
                 const trimmed = rawBody.trim();
                 try {
-                    const parsed = JSON.parse(trimmed);
-                    const extracted = extractTextFromGeminiPayload(parsed);
+                    const data = JSON.parse(trimmed);
+                    const extracted = extractTextFromGeminiPayload(data);
                     if (extracted) return extracted;
                 } catch (_) {}
                 return trimmed;
             }
             if (typeof rawBody === 'object') {
+                const candText = rawBody.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (typeof candText === 'string' && candText.trim()) return candText.trim();
                 if (typeof rawBody.text === 'string' && rawBody.text.trim()) return rawBody.text.trim();
                 if (typeof rawBody.output === 'string' && rawBody.output.trim()) return rawBody.output.trim();
                 if (typeof rawBody.reply === 'string' && rawBody.reply.trim()) return rawBody.reply.trim();
-                if (rawBody.marketBias || rawBody.direction || rawBody.entryPrice) {
+                if (rawBody.bias || rawBody.marketBias || rawBody.direction || rawBody.entry || rawBody.entryPrice) {
                     return JSON.stringify(rawBody);
                 }
-                const candText = rawBody.candidates?.[0]?.content?.parts?.[0]?.text;
-                if (typeof candText === 'string' && candText.trim()) return candText.trim();
                 if (rawBody.data) return extractTextFromGeminiPayload(rawBody.data);
             }
             return '';
@@ -1893,24 +1889,39 @@
             if (!res || !res.ok) {
                 throw new Error('Gemini proxy failed (HTTP ' + ((res && res.status) || 0) + '): ' + String((res && res.text) || '').slice(0, 180));
             }
-            const extracted = extractTextFromGeminiPayload(res.text);
+            let data = null;
+            try {
+                data = JSON.parse(res.text);
+            } catch (_) {
+                data = res.text;
+            }
+            const extracted = (data && typeof data === 'object' && typeof data.candidates?.[0]?.content?.parts?.[0]?.text === 'string')
+                ? data.candidates[0].content.parts[0].text.trim()
+                : extractTextFromGeminiPayload(data);
             if (!extracted) {
                 throw new Error('Gemini proxy returned an empty response.');
             }
             return extracted;
         }
 
-        async function analyzeInstitutionalChart(pair, tf, imageBase64, imageMimeType) {
+        async function analyzeInstitutionalChart(pair, timeframe, imageBase64, imageMimeType) {
             const resolvedKey = resolveGeminiApiKey();
-            const promptText = buildInstitutionalChartPrompt(pair, tf, Boolean(imageBase64));
+            const promptText = buildInstitutionalChartPrompt(pair, timeframe);
             const parts = [{ text: promptText }];
             if (imageBase64) {
-                parts.push({
-                    inlineData: {
-                        mimeType: imageMimeType || 'image/png',
-                        data: imageBase64
-                    }
-                });
+                const rawImg = String(imageBase64).trim();
+                const commaPos = rawImg.indexOf(',');
+                const base64WithoutPrefix = (rawImg.startsWith('data:') && commaPos !== -1)
+                    ? rawImg.slice(commaPos + 1)
+                    : rawImg;
+                if (base64WithoutPrefix) {
+                    parts.push({
+                        inlineData: {
+                            mimeType: imageMimeType || 'image/png',
+                            data: base64WithoutPrefix
+                        }
+                    });
+                }
             }
 
             // 1) User's own validated AIza... Gemini Key (Direct @google/genai SDK)
@@ -1918,7 +1929,7 @@
                 const ai = await loadWebGenAiClient();
                 const response = await ai.models.generateContent({
                     model: 'gemini-2.5-flash',
-                    contents: [{ role: 'user', parts }],
+                    contents: [{ parts }],
                     config: {
                         responseMimeType: 'application/json'
                     }
@@ -1932,16 +1943,10 @@
                 return String(text);
             }
 
-            // 2) Zero-config Cloudflare Worker Proxy (/gemini) so APK/Web users need no personal key
+            // 2) Zero-config Cloudflare Worker Proxy (/gemini) — strict Gemini generateContent REST schema
             try {
                 return await callCloudflareGeminiProxy({
-                    model: 'gemini-2.5-flash',
-                    pair: pair,
-                    timeframe: tf,
-                    prompt: promptText,
-                    imageBase64: imageBase64 || null,
-                    mimeType: imageMimeType || 'image/png',
-                    contents: [{ role: 'user', parts }],
+                    contents: [{ parts }],
                     generationConfig: { responseMimeType: 'application/json' }
                 });
             } catch (proxyErr) {
@@ -1950,7 +1955,7 @@
                     return await new Promise((resolve, reject) => {
                         const id = 'req_' + (++aiRequestSeq);
                         pendingAiRequests[id] = { resolve, reject };
-                        window.AndroidAiBridge.requestChartAnalysis(id, pair, tf, imageBase64 || '');
+                        window.AndroidAiBridge.requestChartAnalysis(id, pair, timeframe, imageBase64 || '');
                     });
                 }
                 throw proxyErr;
@@ -1965,7 +1970,7 @@
                 const ai = await loadWebGenAiClient();
                 const response = await ai.models.generateContent({
                     model: 'gemini-2.5-flash',
-                    contents: [{ role: 'user', parts: [{ text: copilotPrompt }] }]
+                    contents: [{ parts: [{ text: copilotPrompt }] }]
                 });
                 const text = typeof response?.text === 'function'
                     ? response.text()
@@ -1978,9 +1983,7 @@
 
             try {
                 return await callCloudflareGeminiProxy({
-                    model: 'gemini-2.5-flash',
-                    prompt: copilotPrompt,
-                    contents: [{ role: 'user', parts: [{ text: copilotPrompt }] }]
+                    contents: [{ parts: [{ text: copilotPrompt }] }]
                 });
             } catch (proxyErr) {
                 if (window.AndroidAiBridge && typeof window.AndroidAiBridge.requestCopilotChat === 'function') {
