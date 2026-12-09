@@ -590,6 +590,188 @@
         });
     }
 
+    // Fast Multi-Trade Burst Scalper Signal (M5 Trend + M1 Momentum Impulse):
+    // - M5 Trend: EMA(9) vs EMA(21)
+    // - M1 Momentum: EMA(5) crossing EMA(13) + RSI(7) (> 56 BUY, < 44 SELL)
+    //   + candle range (high - low) >= 0.55 * M1_ATR(14)
+    // - Staggered TPs: [1.2x, 1.8x, 2.4x, 3.0x, 3.6x] ATR(14)
+    // - Protective SL: Math.max(2.0 * M1_ATR(14), gold ? 20 * pipSize : 10 * pipSize)
+    function evaluateFastBurstSignal(m1Candles, m5Candles, symbolCode) {
+        var m1List = Array.isArray(m1Candles) ? m1Candles : [];
+        var m5List = Array.isArray(m5Candles) ? m5Candles : [];
+        var sym = String(symbolCode || 'XAUUSD');
+        var gold = isGoldSymbol(sym);
+        var meta = inferDecimalsAndPip(sym, m1List.length ? m1List[m1List.length - 1].close : 0);
+        var pipSize = meta.pipSize;
+        var minSlDist = (gold ? 20 : 10) * pipSize;
+
+        function makeWait(reason, extra) {
+            return Object.assign({
+                signal: 'WAIT',
+                m5Trend: 'NEUTRAL',
+                reason: reason,
+                m5Ema9: null,
+                m5Ema21: null,
+                m1Ema5: null,
+                m1Ema13: null,
+                m1Rsi7: null,
+                m1Atr14: null,
+                candleRange: null,
+                slDistance: Number(minSlDist.toFixed(meta.decimals)),
+                tpDistances: [1.2, 1.8, 2.4, 3.0, 3.6].map(function (m) {
+                    return Number((m * 10 * pipSize).toFixed(meta.decimals));
+                }),
+                lastM1Close: m1List.length ? m1List[m1List.length - 1].close : null,
+                lastM1Time: m1List.length ? m1List[m1List.length - 1].time : 0
+            }, extra || {});
+        }
+
+        if (m5List.length < 23) {
+            return makeWait('Waiting for M5 candles (received ' + m5List.length + ', need >= 23)');
+        }
+        if (m1List.length < 18) {
+            return makeWait('Waiting for M1 candles (received ' + m1List.length + ', need >= 18)');
+        }
+
+        // M5 Trend: EMA(9) vs EMA(21)
+        var m5Closes = m5List.map(function (c) { return c.close; });
+        var m5Ema9Series = computeEmaSeries(m5Closes, 9);
+        var m5Ema21Series = computeEmaSeries(m5Closes, 21);
+        var m5Idx = m5List.length >= 2 ? m5List.length - 2 : m5List.length - 1;
+        var m5Ema9 = m5Ema9Series[m5Idx];
+        var m5Ema21 = m5Ema21Series[m5Idx];
+        var m5Trend = m5Ema9 > m5Ema21 ? 'BULLISH' : (m5Ema9 < m5Ema21 ? 'BEARISH' : 'NEUTRAL');
+
+        // M1 Fast Momentum: EMA(5) crossing EMA(13) + RSI(7) + ATR(14) range filter
+        var m1Closes = m1List.map(function (c) { return c.close; });
+        var m1Ema5Series = computeEmaSeries(m1Closes, 5);
+        var m1Ema13Series = computeEmaSeries(m1Closes, 13);
+        var m1Rsi7Series = computeRsiSeries(m1Closes, 7);
+        var m1Atr14Series = computeAtrSeries(m1List, 14);
+
+        var idx = m1List.length - 2; // latest closed M1 bar
+        var c = m1List[idx];
+        var m1Ema5 = m1Ema5Series[idx];
+        var m1Ema13 = m1Ema13Series[idx];
+        var prevEma5 = m1Ema5Series[idx - 1];
+        var prevEma13 = m1Ema13Series[idx - 1];
+        var prev2Ema5 = idx >= 2 ? m1Ema5Series[idx - 2] : prevEma5;
+        var prev2Ema13 = idx >= 2 ? m1Ema13Series[idx - 2] : prevEma13;
+        var m1Rsi7 = m1Rsi7Series[idx];
+        var m1Atr14 = m1Atr14Series[idx] || 0;
+        var candleRange = Math.max(0, c.high - c.low);
+        var rangeOk = m1Atr14 > 0 ? (candleRange >= 0.55 * m1Atr14) : true;
+
+        var bullCross = (m1Ema5 > m1Ema13) && (prevEma5 <= prevEma13 || (prevEma5 > prevEma13 && prev2Ema5 <= prev2Ema13));
+        var bearCross = (m1Ema5 < m1Ema13) && (prevEma5 >= prevEma13 || (prevEma5 < prevEma13 && prev2Ema5 >= prev2Ema13));
+
+        var effAtr = m1Atr14 > 0 ? m1Atr14 : (10 * pipSize);
+        var slDistance = Math.max(2.0 * effAtr, minSlDist);
+        var tpMultipliers = [1.2, 1.8, 2.4, 3.0, 3.6];
+        var tpDistances = tpMultipliers.map(function (mult) {
+            return Number(Math.max(mult * effAtr, mult * 6 * pipSize).toFixed(meta.decimals));
+        });
+
+        var metrics = {
+            m5Trend: m5Trend,
+            m5Ema9: Number(m5Ema9.toFixed(5)),
+            m5Ema21: Number(m5Ema21.toFixed(5)),
+            m1Ema5: Number(m1Ema5.toFixed(5)),
+            m1Ema13: Number(m1Ema13.toFixed(5)),
+            m1Rsi7: Number(m1Rsi7.toFixed(1)),
+            m1Atr14: Number(m1Atr14.toFixed(5)),
+            candleRange: Number(candleRange.toFixed(meta.decimals)),
+            slDistance: Number(slDistance.toFixed(meta.decimals)),
+            tpDistances: tpDistances,
+            lastM1Close: c.close,
+            lastM1Time: c.time
+        };
+
+        var signal = 'WAIT';
+        var reason = '';
+        if (m5Trend === 'BULLISH') {
+            if (bullCross && m1Rsi7 > 56 && rangeOk) {
+                signal = 'BUY';
+                reason = 'M5 EMA9>21 + M1 EMA5x13 bull cross + RSI7(' + m1Rsi7.toFixed(1) + ')>56 + range>=0.55*ATR';
+            } else if (!bullCross) {
+                reason = 'M5 Bullish — waiting for M1 EMA(5) bullish cross above EMA(13)';
+            } else if (m1Rsi7 <= 56) {
+                reason = 'M5 Bullish & M1 cross — RSI(7) ' + m1Rsi7.toFixed(1) + ' <= 56';
+            } else {
+                reason = 'M5 Bullish & M1 cross — candle range < 0.55 * ATR(14)';
+            }
+        } else if (m5Trend === 'BEARISH') {
+            if (bearCross && m1Rsi7 < 44 && rangeOk) {
+                signal = 'SELL';
+                reason = 'M5 EMA9<21 + M1 EMA5x13 bear cross + RSI7(' + m1Rsi7.toFixed(1) + ')<44 + range>=0.55*ATR';
+            } else if (!bearCross) {
+                reason = 'M5 Bearish — waiting for M1 EMA(5) bearish cross below EMA(13)';
+            } else if (m1Rsi7 >= 44) {
+                reason = 'M5 Bearish & M1 cross — RSI(7) ' + m1Rsi7.toFixed(1) + ' >= 44';
+            } else {
+                reason = 'M5 Bearish & M1 cross — candle range < 0.55 * ATR(14)';
+            }
+        } else {
+            reason = 'M5 EMA(9) == EMA(21) neutral trend';
+        }
+
+        return Object.assign({}, metrics, {
+            signal: signal,
+            reason: reason
+        });
+    }
+
+    // Estimate conservative margin required for a burst basket (lotSize * ordersCount)
+    // in the account's native currency so basket margin never exceeds 65% of freeMargin.
+    function estimateRequiredMargin(params) {
+        var opts = params || {};
+        var symbol = String(opts.symbol || 'XAUUSD').trim().toUpperCase();
+        var lotSize = Math.max(0.01, Number(opts.lotSize || 0.01));
+        var ordersCount = Math.max(1, Math.round(Number(opts.ordersCount || 1)));
+        var totalLots = lotSize * ordersCount;
+        var price = Number(opts.quotePrice || 0);
+        var currency = String(opts.currency || 'USD').trim().toUpperCase() || 'USD';
+
+        var notionalUsdPerLot = 100000;
+        var defaultLev = 500;
+        if (isGoldSymbol(symbol)) {
+            notionalUsdPerLot = (price > 100 ? price : 2650) * 100;
+            defaultLev = 200;
+        } else if (symbol.indexOf('XAG') !== -1 || symbol.indexOf('SILVER') !== -1) {
+            notionalUsdPerLot = (price > 5 ? price : 30) * 5000;
+            defaultLev = 200;
+        } else if (symbol.indexOf('BTC') !== -1) {
+            notionalUsdPerLot = price > 1000 ? price : 90000;
+            defaultLev = 50;
+        } else if (symbol.indexOf('ETH') !== -1) {
+            notionalUsdPerLot = price > 100 ? price : 3000;
+            defaultLev = 50;
+        } else if (symbol.indexOf('US30') !== -1 || symbol.indexOf('NAS') !== -1 || symbol.indexOf('US100') !== -1) {
+            notionalUsdPerLot = price > 1000 ? price : 20000;
+            defaultLev = 200;
+        } else if (symbol.indexOf('GBP') === 0) {
+            notionalUsdPerLot = 128000;
+            defaultLev = 500;
+        } else if (symbol.indexOf('EUR') === 0) {
+            notionalUsdPerLot = 108000;
+            defaultLev = 500;
+        }
+
+        var lev = Math.max(10, Number(opts.leverage || defaultLev));
+        var usdToAcct = {
+            USD: 1.0, GBP: 0.78, EUR: 0.92, CHF: 0.88,
+            AUD: 1.52, CAD: 1.38, NZD: 1.66, JPY: 150.0, ZAR: 18.2, KES: 129.0
+        };
+        var fx = usdToAcct[currency] || 1.0;
+        var requiredMargin = (notionalUsdPerLot * totalLots / lev) * fx;
+        return {
+            totalLots: Number(totalLots.toFixed(2)),
+            requiredMargin: Number(requiredMargin.toFixed(2)),
+            leverageUsed: lev,
+            currency: currency
+        };
+    }
+
     // =========================================================================
     // TICKERALL CLOUDFLARE WORKER PROXY PROVIDER (ACTIVE PROVIDER)
     // =========================================================================
@@ -1629,6 +1811,11 @@
             return evaluateMultiTimeframeScalpSignal(m1Candles, m5Candles, m15Candles, symbolCode);
         },
 
+        evaluateFastBurstSignal: function (m1Candles, m5Candles, symbolCode) {
+            return evaluateFastBurstSignal(m1Candles, m5Candles, symbolCode);
+        },
+
+        estimateRequiredMargin: estimateRequiredMargin,
         computeAtrSeries: computeAtrSeries,
         calculateRiskAdjustedLot: calculateRiskAdjustedLot,
         inferDecimalsAndPip: inferDecimalsAndPip,
@@ -1741,11 +1928,11 @@
                 var decimals = meta.decimals;
                 var gold = isGoldSymbol(exactCode);
 
-                var requestedSlPips = Number(order.slPips || 25);
-                var requestedTpPips = Number(order.tpPips || 45);
-                // Enforce minimum stop distance of at least 25 pips ($2.50) on Gold (1:1.8 R:R default)
-                var effectiveSlPips = gold ? Math.max(25, requestedSlPips) : Math.max(10, requestedSlPips);
-                var effectiveTpPips = gold ? Math.max(45, requestedTpPips) : Math.max(18, requestedTpPips);
+                var requestedSlPips = Number(order.slPips || 20);
+                var requestedTpPips = Number(order.tpPips || 40);
+                // Enforce minimum stop distance of at least 20 pips ($2.00) on Gold
+                var effectiveSlPips = gold ? Math.max(20, requestedSlPips) : Math.max(10, requestedSlPips);
+                var effectiveTpPips = gold ? Math.max(12, requestedTpPips) : Math.max(10, requestedTpPips);
                 var slDist = effectiveSlPips * pipSize;
                 var tpDist = effectiveTpPips * pipSize;
 
@@ -1756,9 +1943,9 @@
                     ? Number(explicitTp.toFixed(decimals))
                     : (refPrice > 0 ? Number((sideUpper === 'BUY' ? refPrice + tpDist : refPrice - tpDist).toFixed(decimals)) : 0);
 
-                // Even if an explicit SL was passed for Gold, verify it respects >= $2.50 minimum distance from live entry
+                // Even if an explicit SL was passed for Gold, verify it respects >= $2.00 (20 pips) minimum distance from live entry
                 if (gold && refPrice > 0 && slPrice > 0) {
-                    var minGoldStop = 25 * pipSize; // $2.50
+                    var minGoldStop = 20 * pipSize; // $2.00
                     if (sideUpper === 'BUY' && (refPrice - slPrice) < minGoldStop) {
                         slPrice = Number((refPrice - minGoldStop).toFixed(decimals));
                     } else if (sideUpper === 'SELL' && (slPrice - refPrice) < minGoldStop) {

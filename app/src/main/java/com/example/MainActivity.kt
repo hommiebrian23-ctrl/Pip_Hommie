@@ -482,6 +482,7 @@ private fun PipTraderWebHostScreen(
                             "/apiVaultManager.js" -> "apiVaultManager.js" to "application/javascript"
                             "/backtestEngine.js" -> "backtestEngine.js" to "application/javascript"
                             "/performanceReport.js" -> "performanceReport.js" to "application/javascript"
+                            "/homeQuotesLauncher.js" -> "homeQuotesLauncher.js" to "application/javascript"
                             "/landingPage.js" -> "landingPage.js" to "application/javascript"
                             "/updateBanner.js" -> "updateBanner.js" to "application/javascript"
                             "/manifest.json" -> "manifest.json" to "application/manifest+json"

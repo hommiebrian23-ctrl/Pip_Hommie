@@ -391,7 +391,7 @@
     }
 
     function render() {
-        var root = document.getElementById('view-home-report');
+        var root = document.getElementById('view-elite-report');
         if (!root) return;
         var session = getActiveSessionInfo();
 
@@ -399,9 +399,12 @@
             root.innerHTML = [
                 '<div class="card" style="text-align:center; padding:26px 18px;">',
                 '  <div style="width:54px; height:54px; border-radius:16px; background:var(--red-soft-bg); border:1px solid var(--red-soft-border); display:flex; align-items:center; justify-content:center; margin:0 auto 12px auto; color:var(--red-400); font-weight:900; font-size:20px;">%</div>',
-                '  <h2 style="font-size:17px; font-weight:800; margin:0 0 6px 0;">Performance &amp; Trade Report</h2>',
-                '  <p style="font-size:12.5px; color:var(--text-400); margin:0 0 16px 0; line-height:1.5;">Sign in with your Demo or Live MT5 account on the Auto MT5 tab to view your private Day, Week, Month, and Year performance report.</p>',
-                '  <button type="button" onclick="switchTab(\'auto\')" class="luminous-cta" style="padding:12px 20px; min-height:48px;">Go to MT5 Login</button>',
+                '  <h2 style="font-size:17px; font-weight:800; margin:0 0 6px 0;">Elite Performance &amp; Trade Reports</h2>',
+                '  <p style="font-size:12.5px; color:var(--text-400); margin:0 0 16px 0; line-height:1.5;">Sign in with your Demo or Live MT5 account to unlock private Day, Week, Month, and Year analytics, graphs, and CSV exports.</p>',
+                '  <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">',
+                '    <button type="button" onclick="openMt5LoginModal()" class="luminous-cta" style="padding:12px 20px; min-height:48px;">Login MT5 Account</button>',
+                '    <button type="button" onclick="loadDemoPresetAccount()" class="slate-btn" style="padding:12px 16px; min-height:48px;">Use Demo Account</button>',
+                '  </div>',
                 '</div>'
             ].join('');
             return;
@@ -415,8 +418,8 @@
         var periodButtonsHtml = ['day', 'week', 'month', 'year'].map(function (key) {
             var active = key === activePeriod;
             var style = active
-                ? 'flex:1; min-height:38px; border-radius:10px; border:1px solid var(--red-soft-border); background:var(--red-soft-bg); color:var(--red-400); font-size:11.5px; font-weight:800; cursor:pointer;'
-                : 'flex:1; min-height:38px; border-radius:10px; border:1px solid var(--border-subtle); background:var(--bg-field); color:var(--text-400); font-size:11.5px; font-weight:700; cursor:pointer;';
+                ? 'flex:1; min-height:40px; border-radius:10px; border:1px solid var(--red-soft-border); background:var(--red-soft-bg); color:var(--red-400); font-size:11.5px; font-weight:800; cursor:pointer;'
+                : 'flex:1; min-height:40px; border-radius:10px; border:1px solid var(--border-subtle); background:var(--bg-field); color:var(--text-400); font-size:11.5px; font-weight:700; cursor:pointer;';
             return '<button type="button" data-report-period="' + key + '" style="' + style + '">' + PERIOD_META[key].shortLabel + '</button>';
         }).join('');
 
@@ -445,10 +448,15 @@
             '<div class="card">',
             '  <div class="row-between" style="margin-bottom:10px; gap:8px;">',
             '    <div style="min-width:0;">',
-            '      <div style="font-size:13px; font-weight:900; letter-spacing:0.03em; text-transform:uppercase;">Performance &amp; Trade Report</div>',
+            '      <div style="font-size:13.5px; font-weight:900; letter-spacing:0.03em; text-transform:uppercase;">Elite Performance &amp; Reports</div>',
             '      <div class="field-mono" style="font-size:10px; color:var(--text-400); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + esc(session.label) + ' &bull; ' + esc(session.currency) + '</div>',
             '    </div>',
-            '    <button type="button" id="pt-report-refresh-btn" class="slate-btn" style="min-height:36px; padding:6px 10px; font-size:10.5px;">' + (isLoading ? 'Syncing...' : 'Refresh') + '</button>',
+            '    <button type="button" id="pt-report-refresh-btn" class="slate-btn" style="min-height:38px; padding:6px 11px; font-size:10.5px;">' + (isLoading ? 'Syncing...' : 'Refresh') + '</button>',
+            '  </div>',
+
+            '  <div class="row-between" style="gap:8px; margin-bottom:12px;">',
+            '    <button type="button" id="pt-report-csv-btn" class="slate-btn" style="flex:1; min-height:46px; font-size:11.5px; font-weight:800; justify-content:center; border-color:var(--red-soft-border);">Download CSV Report</button>',
+            '    <button type="button" id="pt-report-share-btn" class="luminous-cta" style="flex:1; min-height:46px; font-size:11.5px; font-weight:800;">Share Report</button>',
             '  </div>',
 
             '  <div style="display:flex; gap:6px; margin-bottom:12px;">' + periodButtonsHtml + '</div>',
@@ -467,18 +475,13 @@
             '  </div>',
 
             '  <div class="field-box" style="margin-bottom:10px; padding:12px;">',
-            '    <div class="field-label" style="margin-bottom:8px;">Win Rate &amp; Loss Breakdown (' + esc(PERIOD_META[activePeriod].label) + ')</div>',
+            '    <div class="field-label" style="margin-bottom:8px;">Win Rate &amp; Loss Ratio Graph (' + esc(PERIOD_META[activePeriod].label) + ')</div>',
             buildWinLossDonutSvg(kpi),
             '  </div>',
 
             '  <div class="field-box" style="margin-bottom:12px; padding:12px;">',
-            '    <div class="field-label" style="margin-bottom:6px;">Cumulative Profit &amp; Equity Curve (' + esc(session.currency) + ')</div>',
+            '    <div class="field-label" style="margin-bottom:6px;">Cumulative Profit &amp; Equity Growth Curve (' + esc(session.currency) + ')</div>',
             buildEquityCurveSvg(filtered, sym),
-            '  </div>',
-
-            '  <div class="row-between" style="gap:8px; margin-bottom:12px;">',
-            '    <button type="button" id="pt-report-csv-btn" class="slate-btn" style="flex:1; min-height:46px; font-size:11.5px; font-weight:800; justify-content:center; border-color:var(--red-soft-border);">Download CSV Report</button>',
-            '    <button type="button" id="pt-report-share-btn" class="luminous-cta" style="flex:1; min-height:46px; font-size:11.5px; font-weight:800;">Share Report</button>',
             '  </div>',
 
             '  <div class="section-header">',
