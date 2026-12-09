@@ -1221,89 +1221,62 @@
             </div>
         </div>
 
-        <!-- VIEW 3: MT5 ALL-BROKER BRIDGE & AUTO SCALPING EA (Default Active View) -->
+        <!-- VIEW 3: TICKERALL CLOUD MT5 & AUTO SCALPING EA (Default Active View) -->
         <div id="view-auto-ea" class="stack-lg">
-            <!-- CARD A: UNIVERSAL MT5 BROKER CONNECTION BRIDGE -->
+            <!-- CARD A: TICKERALL CLOUD MT5 CONNECTION PANEL -->
             <div class="card">
                 <div class="row-between" style="margin-bottom:12px;">
-                    <div class="row-center" style="gap:9px;">
+                    <div class="row-center" style="gap:9px; min-width:0;">
                         <div class="brand-card-icon">
-                            <img src="./icons/icon-192.png" alt="PipTraderAI MT5 Bridge Icon">
+                            <img src="./icons/icon-192.png" alt="PipTraderAI TickerAll Cloud MT5 Icon">
                         </div>
-                        <div>
-                            <div style="font-size:12px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase;">MT5 Multi-Broker Bridge</div>
-                            <div style="font-size:10px; color:var(--text-400);">PipTraderAI FastAPI MT5 Bridge</div>
+                        <div style="min-width:0;">
+                            <div style="font-size:12px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase;">TickerAll Cloud MT5</div>
+                            <div id="card-tickerall-subtitle" style="font-size:10px; color:var(--text-400); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">JustMarkets-Demo • Cloudflare Proxy</div>
                         </div>
                     </div>
-                    <div class="row-center" style="gap:5px;">
-                        <span id="mt5-ping-pill" class="hidden pill pill-luminous pill-mono">11ms</span>
-                        <span id="mt5-conn-badge" class="pill pill-amber">DISCONNECTED</span>
+                    <div class="row-center" style="gap:5px; flex-shrink:0;">
+                        <span id="mt5-ping-pill" class="hidden pill pill-luminous pill-mono">--ms</span>
+                        <span id="mt5-conn-badge" class="pill pill-amber">NOT CONNECTED</span>
                     </div>
                 </div>
 
                 <div class="stack-md" style="margin-bottom:12px;">
-                    <div class="grid-broker">
-                        <div class="field-box">
-                            <label class="field-label" for="mt5-broker-select">Select MT5 Broker</label>
-                            <select id="mt5-broker-select" onchange="handleBrokerChange()" class="field-select">
-                                <option value="" data-server="" selected>Select Broker</option>
-                                <option value="Custom" data-server="">Custom / Other</option>
-                                <option value="JustMarkets" data-server="JustMarkets-Demo">JustMarkets (Demo / Live)</option>
-                                <option value="Exness" data-server="Exness-MT5Real14">Exness (All Servers)</option>
-                                <option value="ICMarkets" data-server="ICMarketsSC-MT5-4">IC Markets Global</option>
-                                <option value="Pepperstone" data-server="Pepperstone-MT5-Live01">Pepperstone</option>
-                                <option value="Deriv" data-server="Deriv-Demo">Deriv (Synthetics &amp; FX)</option>
-                                <option value="XM" data-server="XMGlobal-MT5 7">XM Global</option>
-                                <option value="FBS" data-server="FBS-Real-4">FBS Markets</option>
-                                <option value="OctaFX" data-server="OctaFX-Real">Octa (OctaFX)</option>
-                                <option value="HFM" data-server="HFMarketsSV-Live3">HFM (HotForex)</option>
-                                <option value="FTMO" data-server="FTMO-Server3">FTMO Prop Firm</option>
-                                <option value="FundedNext" data-server="FundedNext-Server">FundedNext</option>
-                            </select>
+                    <div class="field-box">
+                        <div class="row-between" style="margin-bottom:4px;">
+                            <span class="field-label" style="margin-bottom:0;">Proxy Endpoint</span>
+                            <span class="pill" style="font-size:9px; padding:2px 7px; background:rgba(34,197,94,0.14); border-color:rgba(34,197,94,0.35); color:#22c55e;">READ-ONLY • WORKER AUTH</span>
                         </div>
-
-                        <div class="field-box">
-                            <label class="field-label" for="mt5-acc-type">Account</label>
-                            <select id="mt5-acc-type" class="field-select" style="color:var(--red-400); font-weight:700;">
-                                <option value="Demo" selected>Demo</option>
-                                <option value="Real">Real / Live</option>
-                            </select>
-                        </div>
+                        <div class="field-mono" style="font-size:11px; color:var(--text-200); word-break:break-all; line-height:1.4;">https://tickerall-proxy.hommiebrian23.workers.dev</div>
                     </div>
 
                     <div class="field-box row-between">
                         <div style="flex:1; min-width:0;">
-                            <label class="field-label" for="mt5-server-input">MT5 Broker Server Name</label>
-                            <input type="text" id="mt5-server-input" value="" placeholder="e.g. JustMarkets-Demo" autocomplete="off" class="field-input field-mono" style="color:var(--text-200);">
+                            <label class="field-label" for="card-tickerall-account-id">TickerAll Account ID</label>
+                            <input type="text" id="card-tickerall-account-id" value="cmxfws57gaq2gtl01nofw8gk3" placeholder="cmxfws57gaq2gtl01nofw8gk3" autocomplete="off" class="field-input field-mono" style="color:var(--text-primary);">
                         </div>
-                        <span data-icon="globe" data-size="16" style="color:var(--text-500);"></span>
-                    </div>
-
-                    <div class="grid-2">
-                        <div class="field-box">
-                            <label class="field-label" for="mt5-login-id">MT5 Login ID</label>
-                            <input type="text" id="mt5-login-id" value="" inputmode="numeric" placeholder="Enter MT5 Account Number" autocomplete="off" class="field-input field-mono">
-                        </div>
-                        <div class="field-box">
-                            <label class="field-label" for="mt5-password">MT5 Password</label>
-                            <input type="password" id="mt5-password" value="" placeholder="Enter MT5 Password" autocomplete="new-password" class="field-input field-mono">
-                        </div>
+                        <span data-icon="globe" data-size="16" style="color:var(--red-400); flex-shrink:0;"></span>
                     </div>
                 </div>
 
-                <div class="row-between" style="gap:8px; flex-wrap:wrap;">
-                    <label class="checkbox-pill">
-                        <input type="checkbox" id="auto-run-on-connect" checked>
-                        <span>Auto-Run Scalper on Connect</span>
-                    </label>
-                    <div class="row-center" style="gap:8px; flex-shrink:0; margin-left:auto;">
-                        <button type="button" onclick="clearMT5Credentials()" id="mt5-clear-btn" class="slate-btn" style="min-height:48px; padding:10px 14px; font-size:12px;" aria-label="Clear saved MT5 credentials">
-                            <span>Clear</span>
-                        </button>
-                        <button onclick="toggleMT5Connection()" id="mt5-connect-btn" class="luminous-cta" style="flex-shrink:0;">
+                <div class="stack-sm">
+                    <div class="row-between" style="gap:8px; flex-wrap:wrap;">
+                        <button type="button" onclick="toggleMT5Connection()" id="mt5-connect-btn" class="luminous-cta" style="flex:1.4; min-height:48px;">
                             <span data-icon="plug-zap" data-size="15"></span>
-                            <span>Connect MT5</span>
+                            <span>Connect / Sync Account</span>
                         </button>
+                        <button type="button" onclick="disconnectTickerAll()" id="mt5-disconnect-btn" class="slate-btn" style="min-height:48px; padding:10px 14px; font-size:12px;" aria-label="Disconnect TickerAll Account">
+                            <span>Disconnect</span>
+                        </button>
+                    </div>
+                    <div class="row-between" style="gap:8px; flex-wrap:wrap;">
+                        <button type="button" onclick="testTickerAllEngine()" id="mt5-test-engine-btn" class="slate-btn" style="flex:1; min-height:44px; font-size:11.5px; border-color:var(--red-soft-border); justify-content:center;">
+                            <span>Test TickerAll Engine</span>
+                        </button>
+                        <label class="checkbox-pill">
+                            <input type="checkbox" id="auto-run-on-connect">
+                            <span>Auto-Run Scalper</span>
+                        </label>
                     </div>
                 </div>
             </div>
@@ -1345,12 +1318,9 @@
                         <label class="field-label" for="ea-pair">Symbol</label>
                         <select id="ea-pair" class="field-select">
                             <option value="XAUUSD">XAUUSD</option>
-                            <option value="EURUSD">EURUSD</option>
-                            <option value="GBPUSD">GBPUSD</option>
-                            <option value="US30">US30</option>
-                            <option value="NAS100">NAS100</option>
                             <option value="BTCUSD">BTCUSD</option>
-                            <option value="V75">Vol 75 (Deriv)</option>
+                            <option value="EURUSD">EURUSD</option>
+                            <option value="GBPJPY">GBPJPY</option>
                         </select>
                     </div>
                     <div class="field-box">
@@ -1380,7 +1350,7 @@
                     </div>
                     <div id="open-positions-list" class="positions-box">
                         <div class="empty-box">
-                            Click <strong class="text-luminous">Connect MT5</strong> above to auto-start scalping on your broker.
+                            Click <strong class="text-luminous">Connect / Sync Account</strong> above to sync live TickerAll MT5 tickets.
                         </div>
                     </div>
                 </div>
@@ -1392,7 +1362,7 @@
                         <span id="win-rate-badge">0 Trades</span>
                     </div>
                     <div id="closed-positions-list" class="journal-box">
-                        <div style="color:var(--text-500); font-size:10px;">[SYS] PipTraderAI MT5 Bridge initialized. Ready for broker login.</div>
+                        <div style="color:var(--text-500); font-size:10px;">[SYS] PipTraderAI TickerAll Cloud MT5 initialized. Syncing account...</div>
                     </div>
                 </div>
 
@@ -1536,9 +1506,9 @@
                 </span>
             </div>
             <p class="brand-sub" style="text-align:center; margin-bottom:10px; font-size:8.5px;">TRADE SMARTER <span class="dot-sep">&bull;</span> PROFIT HIGHER</p>
-            <h3 style="font-size:14px; font-weight:700; margin:0 0 6px 0; color:var(--text-200);">Settings &amp; MT5 Bridge Support</h3>
+            <h3 style="font-size:14px; font-weight:700; margin:0 0 6px 0; color:var(--text-200);">Settings &amp; TickerAll Cloud Support</h3>
             <p style="font-size:12px; color:var(--text-400); margin:0 0 14px 0; line-height:1.5;">
-                Manage your PipTraderAI FastAPI MT5 Bridge settings or reach our desk for custom MetaTrader 5 broker setup.
+                Manage your PipTraderAI TickerAll Cloud MT5 Account ID or reach our desk for MetaTrader 5 support.
             </p>
             <div class="field-box stack-sm" style="text-align:left; margin-bottom:14px; font-size:12px; padding:12px;">
                 <div class="row-between">
@@ -1546,8 +1516,8 @@
                     <span style="color:var(--red-400); font-weight:700;">+254 700 123 456</span>
                 </div>
                 <div class="row-between">
-                    <span style="color:var(--text-400);">MT5 Bridge Status:</span>
-                    <span style="color:var(--red-400); font-weight:700;">All Brokers Operational</span>
+                    <span style="color:var(--text-400);">TickerAll Proxy:</span>
+                    <span style="color:var(--red-400); font-weight:700;">Cloudflare Worker Active</span>
                 </div>
             </div>
             <button onclick="toggleSupportModal()" class="slate-btn" style="width:100%;">Close</button>
@@ -1768,49 +1738,17 @@
             }
         }
 
-        // --- MT5 MULTI-BROKER BRIDGE ---
+        // --- TICKERALL CLOUD MT5 CONNECTION STATE ---
         let mt5Connected = false;
         let connectedBroker = '';
         let connectedServer = '';
         let connectedLogin = '';
         let pingInterval = null;
 
-        function handleBrokerChange() {
-            const select = document.getElementById('mt5-broker-select');
-            const selectedOption = select.options[select.selectedIndex];
-            const defaultServer = selectedOption.getAttribute('data-server');
-            const serverInput = document.getElementById('mt5-server-input');
-            if (select.value === 'Custom') {
-                serverInput.focus();
-            } else if (select.value === '') {
-                serverInput.value = '';
-            } else if (defaultServer) {
-                serverInput.value = defaultServer;
-            }
-        }
-
-        function clearMT5Credentials() {
-            const brokerEl = document.getElementById('mt5-broker-select');
-            const accEl = document.getElementById('mt5-acc-type');
-            const serverEl = document.getElementById('mt5-server-input');
-            const loginEl = document.getElementById('mt5-login-id');
-            const passEl = document.getElementById('mt5-password');
-            if (brokerEl) brokerEl.value = '';
-            if (accEl) accEl.value = 'Demo';
-            if (serverEl) serverEl.value = '';
-            if (loginEl) loginEl.value = '';
-            if (passEl) passEl.value = '';
-            try {
-                localStorage.removeItem('piptrader_last_mt5_bridge_meta');
-                localStorage.removeItem('piptrader_last_mt5_meta');
-            } catch (_) {}
-            logJournal('Cleared MT5 login fields and saved credentials.', 'text-slate-400');
-            showToast('MT5 credentials cleared');
-        }
-
         function logJournal(message, colorClass = 'text-slate-300') {
             const histEl = document.getElementById('closed-positions-list');
-            if (histEl.children.length === 1 && histEl.children[0].textContent.includes('[SYS] PipTraderAI MT5 Bridge initialized')) {
+            if (!histEl) return;
+            if (histEl.children.length === 1 && histEl.children[0].textContent.includes('[SYS] PipTraderAI TickerAll Cloud MT5 initialized')) {
                 histEl.innerHTML = '';
             }
             const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -1822,78 +1760,15 @@
         }
 
         function toggleMT5Connection() {
-            const btn = document.getElementById('mt5-connect-btn');
-            const badge = document.getElementById('mt5-conn-badge');
-            const pingPill = document.getElementById('mt5-ping-pill');
-            const topDot = document.getElementById('top-bridge-dot');
-            const topLabel = document.getElementById('top-bridge-label');
-            const brokerTag = document.getElementById('ea-broker-tag');
+            // Wired by apiVaultManager.js to TickerAll Proxy
+        }
 
-            if (!mt5Connected) {
-                const broker = document.getElementById('mt5-broker-select').value;
-                const server = document.getElementById('mt5-server-input').value.trim() || `${broker}-MT5Live`;
-                const login = document.getElementById('mt5-login-id').value.trim();
-                const accType = document.getElementById('mt5-acc-type').value;
+        function testTickerAllEngine() {
+            // Wired by apiVaultManager.js to TickerAll Proxy
+        }
 
-                if (!login) {
-                    showToast('Please enter your MT5 Login ID');
-                    return;
-                }
-
-                btn.disabled = true;
-                btn.innerHTML = `<span class="animate-pulse">Handshaking...</span>`;
-                logJournal(`Connecting to ${server} (Login #${login})...`, 'text-amber-400');
-
-                setTimeout(() => {
-                    mt5Connected = true;
-                    connectedBroker = broker === 'Custom' ? server.split('-')[0] : broker;
-                    connectedServer = server;
-                    connectedLogin = login;
-
-                    btn.disabled = false;
-                    btn.className = 'stop-cta';
-                    btn.innerHTML = `${svgIcon('unplug', 15)}<span>Disconnect</span>`;
-
-                    badge.textContent = `CONNECTED • ${accType.toUpperCase()}`;
-                    badge.className = 'pill pill-luminous';
-
-                    pingPill.classList.remove('hidden');
-                    topDot.className = 'dot dot-luminous animate-pulse';
-                    topLabel.textContent = `${connectedBroker}`;
-                    topLabel.className = 'text-luminous';
-                    brokerTag.textContent = `(${connectedBroker} #${login})`;
-
-                    logJournal(`MT5 Bridge Connected: ${server} | Account #${login} (${accType})`, 'text-luminous');
-                    showToast(`Connected to ${connectedBroker} MT5!`);
-
-                    pingInterval = setInterval(() => {
-                        pingPill.textContent = `${Math.floor(8 + Math.random() * 9)}ms`;
-                    }, 2200);
-
-                    if (document.getElementById('auto-run-on-connect').checked && !eaRunning) {
-                        startScalpingEA();
-                    }
-                }, 800);
-            } else {
-                mt5Connected = false;
-                clearInterval(pingInterval);
-                if (eaRunning) stopScalpingEA();
-
-                btn.className = 'luminous-cta';
-                btn.innerHTML = `${svgIcon('plug-zap', 15)}<span>Connect MT5</span>`;
-
-                badge.textContent = 'DISCONNECTED';
-                badge.className = 'pill pill-amber';
-
-                pingPill.classList.add('hidden');
-                topDot.className = 'dot dot-amber';
-                topLabel.textContent = 'Offline';
-                topLabel.className = 'text-slate-400';
-                brokerTag.textContent = '(Disconnected)';
-
-                logJournal(`Disconnected from ${connectedServer}.`, 'text-amber-400');
-                showToast('MT5 Bridge Disconnected');
-            }
+        function disconnectTickerAll() {
+            // Wired by apiVaultManager.js to TickerAll Proxy
         }
 
         // --- SCALPING EA ENGINE & TRADE HISTORY LOG ---

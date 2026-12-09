@@ -209,10 +209,10 @@ class MainActivity : ComponentActivity() {
         fun isNativeApk(): Boolean = true
 
         @JavascriptInterface
-        fun getMt5BridgeUrl(): String = AppConfig.mt5BridgeUrl
+        fun getTickerAllBaseUrl(): String = AppConfig.TICKERALL_PROXY_BASE_URL
 
         @JavascriptInterface
-        fun getMt5BridgeApiKey(): String = AppConfig.mt5BridgeApiKey
+        fun getTickerAllAccountId(): String = AppConfig.DEFAULT_TICKERALL_ACCOUNT_ID
 
         @JavascriptInterface
         fun hasAppAccessPassword(): Boolean = AppConfig.hasConfiguredAccessPassword()
@@ -270,11 +270,11 @@ class MainActivity : ComponentActivity() {
                     val parsedUrl = URL(url.trim())
                     val protocol = parsedUrl.protocol.lowercase()
                     if (protocol != "https" && protocol != "http") {
-                        throw IllegalArgumentException("Only HTTP/HTTPS MT5 Bridge endpoints are permitted.")
+                        throw IllegalArgumentException("Only HTTP/HTTPS API endpoints are permitted.")
                     }
                     val host = parsedUrl.host.orEmpty().trim()
                     if (host.isEmpty()) {
-                        throw IllegalArgumentException("Invalid MT5 Bridge host.")
+                        throw IllegalArgumentException("Invalid API host.")
                     }
 
                     conn = (parsedUrl.openConnection() as HttpURLConnection).apply {

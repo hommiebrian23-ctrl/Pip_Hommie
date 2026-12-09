@@ -3,12 +3,12 @@
  * PIPTRADER AI — BROKER-SYNCED BACKTEST ENGINE (backtestEngine.js)
  * ============================================================================
  * Runs the inbuilt M1/M5/HTF scalping engine bar-by-bar against REAL
- * historical OHLC candles fetched from the connected broker API
- * (TickerAll GET /v1/accounts/{accountId}/candles, Deriv, OANDA, MT5 Bridge).
+ * historical OHLC candles fetched from the TickerAll Cloud MT5 proxy
+ * (GET /v1/accounts/{accountId}/candles?symbol=...&timeframe=M5&hours=48).
  *
  * Dynamically populates symbols from GET /v1/accounts/{accountId}/symbols so
  * users can backtest ANY metal (Gold/Silver), commodity, 24/7 crypto (BTCUSD),
- * index, or Forex pair offered by their specific MT5 broker before going live.
+ * index, or Forex pair offered by their MT5 broker before going live.
  * ============================================================================
  */
 (function initBacktestEngine() {
