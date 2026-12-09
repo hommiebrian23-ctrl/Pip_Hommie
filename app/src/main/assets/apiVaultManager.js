@@ -43,22 +43,258 @@
     var originalPairOptionsHtml = null;
     var balanceSyncTimer = null;
     var robotEaTimer = null;
+    var eaWorker = null;
+    var eaWorkerBlobUrl = null;
+    var screenWakeLock = null;
     var isScanning = false;
     var lastTradedCandleTs = 0;
-    var lastEaEntryTimestamp = 0;
     var lastLoggedWaitKey = '';
     var lastLoggedAccountSyncSig = '';
     var lastResolvedSymbolDisplay = '';
     var breakEvenModifiedTickets = {};
+    var initialSlDistByTicket = {};
+    var trackedLivePositionsByTicket = {};
     var activeTickSymbol = null;
-    var EA_MAX_OPEN_POSITIONS = 2;
-    var EA_COOLDOWN_MS = 60000;
-    var EA_POLL_INTERVAL_MS = 4000;
+    var latestAccountMetrics = { balance: 0, equity: 0, margin: 0, currency: 'USD', currencySymbol: '$' };
+    var EA_MAX_OPEN_PER_SYMBOL = 1;
+    var EA_LOSS_COOLDOWN_MS = 300000; // 5-minute mandatory cooldown after any closed loss
+    var EA_POLL_INTERVAL_MS = 5000;
 
     var originalCloseById = window.closePositionById;
     var originalCloseAll = window.closeAllPositions;
     var originalStopEA = window.stopScalpingEA;
     var originalStartPriceTicker = window.startPriceTicker;
+
+    function getLossCooldownStorageKey(accountId) {
+        return 'piptrader_loss_cooldown_' + String(accountId || 'anon');
+    }
+
+    function getLastClosedLossTimestamp(accountId) {
+        if (!accountId) return 0;
+        try {
+            var val = Number(localStorage.getItem(getLossCooldownStorageKey(accountId)) || 0);
+            return isFinite(val) && val > 0 ? val : 0;
+        } catch (_) {
+            return 0;
+        }
+    }
+
+    function recordClosedLossTimestamp(accountId, ts) {
+        if (!accountId) return;
+        try {
+            localStorage.setItem(getLossCooldownStorageKey(accountId), String(ts || Date.now()));
+        } catch (_) {}
+    }
+
+    function recordLocalClosedTrade(accountId, tradeObj) {
+        if (!accountId || !tradeObj) return;
+        var key = 'piptrader_closed_trades_' + String(accountId);
+        try {
+            var raw = localStorage.getItem(key);
+            var arr = raw ? JSON.parse(raw) : [];
+            if (!Array.isArray(arr)) arr = [];
+            var ticketStr = String(tradeObj.ticket || ('L-' + Date.now()));
+            var exists = arr.some(function (x) { return String(x.ticket) === ticketStr; });
+            if (!exists) {
+                arr.unshift({
+                    ticket: ticketStr,
+                    symbol: String(tradeObj.symbol || tradeObj.pair || 'MT5'),
+                    side: String(tradeObj.side || 'BUY').toUpperCase(),
+                    lot: Number(tradeObj.lot || 0.01),
+                    entry: Number(tradeObj.entry || 0),
+                    closePrice: Number(tradeObj.closePrice || 0),
+                    pnl: Number(Number(tradeObj.pnl || 0).toFixed(2)),
+                    timestamp: Number(tradeObj.timestamp || Date.now()),
+                    closedAt: tradeObj.closedAt || new Date().toISOString(),
+                    reason: String(tradeObj.reason || 'Closed'),
+                    accountId: String(accountId),
+                    source: 'local'
+                });
+                if (arr.length > 500) arr = arr.slice(0, 500);
+                localStorage.setItem(key, JSON.stringify(arr));
+            }
+        } catch (_) {}
+        if (Number(tradeObj.pnl || 0) < 0) {
+            recordClosedLossTimestamp(accountId, Number(tradeObj.timestamp || Date.now()));
+        }
+        window.dispatchEvent(new CustomEvent('piptrader:trade-closed', { detail: { accountId: accountId, trade: tradeObj } }));
+    }
+
+    function isAutoRiskEnabled() {
+        var toggle = document.getElementById('ea-auto-risk-toggle');
+        return toggle ? Boolean(toggle.checked) : true;
+    }
+
+    function refreshAutoRiskUi(symbolCode, slDistanceOverride) {
+        var lotInput = document.getElementById('ea-lot');
+        var previewEl = document.getElementById('ea-risk-preview');
+        var pairEl = document.getElementById('ea-pair');
+        var sym = String(symbolCode || (pairEl && pairEl.value) || 'XAUUSD').trim();
+        var autoOn = isAutoRiskEnabled();
+        if (lotInput) {
+            lotInput.disabled = autoOn;
+            lotInput.style.opacity = autoOn ? '0.82' : '1';
+        }
+        var symInfo = adapter.resolveSymbol ? adapter.resolveSymbol(sym) : null;
+        var exactCode = (symInfo && symInfo.code) || sym;
+        var quote = adapter.getLatestQuote ? adapter.getLatestQuote(exactCode) : null;
+        var meta = adapter.inferDecimalsAndPip ? adapter.inferDecimalsAndPip(exactCode, quote ? quote.bid : 0) : { decimals: 2, pipSize: 0.1 };
+        var slDist = (isFinite(Number(slDistanceOverride)) && Number(slDistanceOverride) > 0)
+            ? Number(slDistanceOverride)
+            : (25 * meta.pipSize);
+        var calc = adapter.calculateRiskAdjustedLot({
+            symbol: exactCode,
+            balance: latestAccountMetrics.balance,
+            equity: latestAccountMetrics.equity,
+            slDistance: slDist,
+            quotePrice: quote ? (quote.bid || quote.ask || 0) : 0,
+            currency: latestAccountMetrics.currency || 'USD',
+            riskPct: 0.015,
+            minLot: (symInfo && symInfo.minLot) || 0.01,
+            lotStep: (symInfo && symInfo.lotStep) || 0.01
+        });
+        if (autoOn && lotInput) {
+            lotInput.value = calc.lot.toFixed(2);
+        }
+        if (previewEl) {
+            var curSym = latestAccountMetrics.currencySymbol || '$';
+            if (autoOn) {
+                previewEl.textContent = latestAccountMetrics.equity > 0
+                    ? ('Auto ' + calc.lot.toFixed(2) + ' lot (~' + curSym + calc.estimatedLossAtSl.toFixed(2) + ' / 1.5% max)')
+                    : ('Auto 0.01 lot • 1.5% equity risk cap');
+            } else {
+                var manLot = Math.max(0.01, parseFloat(lotInput && lotInput.value) || 0.01);
+                previewEl.textContent = 'Manual override: ' + manLot.toFixed(2) + ' lot';
+            }
+        }
+        return calc;
+    }
+
+    window.calculateRiskAdjustedLot = function (symbol, entryPrice, stopLossPrice, explicitSlDist) {
+        var lotInput = document.getElementById('ea-lot');
+        var symInfo = adapter.resolveSymbol ? adapter.resolveSymbol(symbol) : null;
+        var minLot = (symInfo && symInfo.minLot) || 0.01;
+        if (!isAutoRiskEnabled()) {
+            var manualVal = parseFloat(lotInput && lotInput.value);
+            return Math.max(minLot, isFinite(manualVal) && manualVal > 0 ? Number(manualVal.toFixed(2)) : minLot);
+        }
+        var slDist = Number(explicitSlDist || 0);
+        if ((!isFinite(slDist) || slDist <= 0) && Number(entryPrice) > 0 && Number(stopLossPrice) > 0) {
+            slDist = Math.abs(Number(entryPrice) - Number(stopLossPrice));
+        }
+        var calc = refreshAutoRiskUi(symbol, slDist > 0 ? slDist : 0);
+        return calc.lot;
+    };
+
+    var autoRiskToggleEl = document.getElementById('ea-auto-risk-toggle');
+    if (autoRiskToggleEl) {
+        autoRiskToggleEl.addEventListener('change', function () {
+            refreshAutoRiskUi();
+        });
+    }
+    var manualLotInputEl = document.getElementById('ea-lot');
+    if (manualLotInputEl) {
+        manualLotInputEl.addEventListener('change', function () {
+            if (!isAutoRiskEnabled()) refreshAutoRiskUi();
+        });
+    }
+
+    function setBackgroundBadgeVisible(visible) {
+        var badge = document.getElementById('ea-bg-badge');
+        if (!badge) return;
+        if (visible) {
+            badge.classList.remove('hidden');
+            badge.style.display = 'flex';
+        } else {
+            badge.classList.add('hidden');
+            badge.style.display = 'none';
+        }
+    }
+
+    function acquireScreenWakeLock() {
+        try {
+            if (typeof navigator !== 'undefined' && navigator.wakeLock && typeof navigator.wakeLock.request === 'function') {
+                navigator.wakeLock.request('screen').then(function (lock) {
+                    screenWakeLock = lock;
+                    lock.addEventListener('release', function () {
+                        screenWakeLock = null;
+                    });
+                }).catch(function () {});
+            }
+        } catch (_) {}
+    }
+
+    function releaseScreenWakeLock() {
+        try {
+            if (screenWakeLock && typeof screenWakeLock.release === 'function') {
+                screenWakeLock.release().catch(function () {});
+            }
+        } catch (_) {}
+        screenWakeLock = null;
+    }
+
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible' && typeof eaRunning !== 'undefined' && eaRunning) {
+            acquireScreenWakeLock();
+            if (adapter.isConnected()) {
+                syncBrokerAccountAndPositions();
+            }
+        }
+    });
+
+    function startBackgroundEaScheduler(onTickFn) {
+        stopBackgroundEaScheduler();
+        try {
+            if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+                var workerCode = [
+                    'var timer = null;',
+                    'self.onmessage = function(e) {',
+                    '  if (e.data && e.data.cmd === "start") {',
+                    '    var ms = Number(e.data.intervalMs || 5000);',
+                    '    if (timer) clearInterval(timer);',
+                    '    timer = setInterval(function() { self.postMessage({ type: "tick", ts: Date.now() }); }, ms);',
+                    '  } else if (e.data && e.data.cmd === "stop") {',
+                    '    if (timer) clearInterval(timer);',
+                    '    timer = null;',
+                    '  }',
+                    '};'
+                ].join('\n');
+                var blob = new Blob([workerCode], { type: 'application/javascript' });
+                eaWorkerBlobUrl = URL.createObjectURL(blob);
+                eaWorker = new Worker(eaWorkerBlobUrl);
+                eaWorker.onmessage = function (ev) {
+                    if (ev && ev.data && ev.data.type === 'tick') {
+                        onTickFn();
+                    }
+                };
+                eaWorker.onerror = function () {
+                    stopBackgroundEaScheduler();
+                    robotEaTimer = setInterval(onTickFn, EA_POLL_INTERVAL_MS);
+                };
+                eaWorker.postMessage({ cmd: 'start', intervalMs: EA_POLL_INTERVAL_MS });
+                return;
+            }
+        } catch (_) {}
+        robotEaTimer = setInterval(onTickFn, EA_POLL_INTERVAL_MS);
+    }
+
+    function stopBackgroundEaScheduler() {
+        if (eaWorker) {
+            try {
+                eaWorker.postMessage({ cmd: 'stop' });
+                eaWorker.terminate();
+            } catch (_) {}
+            eaWorker = null;
+        }
+        if (eaWorkerBlobUrl) {
+            try { URL.revokeObjectURL(eaWorkerBlobUrl); } catch (_) {}
+            eaWorkerBlobUrl = null;
+        }
+        if (robotEaTimer) {
+            clearInterval(robotEaTimer);
+            robotEaTimer = null;
+        }
+    }
 
     window.startPriceTicker = function () {
         if (adapter.isConnected()) return;
@@ -289,12 +525,36 @@
             }
         });
 
-        // Remove live tickets closed externally on MT5
+        // Detect live tickets closed externally on MT5 (TP/SL hit) and record for cooldown & report
+        var activeAccId = (connInfo && connInfo.accountId) || cfg.getTickerAllAccountId();
         for (var i = listRef.length - 1; i >= 0; i--) {
             if (listRef[i].isLiveApi && !remoteTicketMap[String(listRef[i].ticket)]) {
+                var closedPos = listRef[i];
+                var closedPnl = Number(closedPos.pnl || 0);
+                if (activeAccId) {
+                    recordLocalClosedTrade(activeAccId, {
+                        ticket: closedPos.ticket,
+                        symbol: closedPos.pair,
+                        side: closedPos.side,
+                        lot: closedPos.lot,
+                        entry: closedPos.entry,
+                        pnl: closedPnl,
+                        timestamp: Date.now(),
+                        reason: closedPnl >= 0 ? 'TP / Closed' : 'SL / Closed'
+                    });
+                }
+                delete initialSlDistByTicket[String(closedPos.ticket)];
+                delete breakEvenModifiedTickets[String(closedPos.ticket)];
                 listRef.splice(i, 1);
             }
         }
+
+        // Update tracker map for active tickets
+        var nextTracked = {};
+        remoteList.forEach(function (r) {
+            if (r && r.ticket) nextTracked[String(r.ticket)] = r;
+        });
+        trackedLivePositionsByTicket = nextTracked;
 
         if (typeof window.renderPositions === 'function') window.renderPositions();
     }
@@ -323,6 +583,14 @@
 
         window.PipTraderAccountCurrency = currency;
         window.PipTraderCurrencySymbol = sym;
+        latestAccountMetrics = {
+            balance: balanceVal,
+            equity: equityVal,
+            margin: marginVal,
+            currency: currency,
+            currencySymbol: sym
+        };
+        refreshAutoRiskUi();
 
         var balEl = document.getElementById('ea-balance');
         var pnlEl = document.getElementById('ea-pnl');
@@ -392,9 +660,11 @@
     function ensureInlineMt5StatusBanner() {
         var existing = document.getElementById('mt5-inline-status');
         if (existing) return existing;
-        var connectBtn = document.getElementById('mt5-connect-btn');
-        if (!connectBtn) return null;
-        var card = connectBtn.closest('.card');
+        var card = document.getElementById('mt5-connection-card');
+        if (!card) {
+            var connectBtn = document.getElementById('mt5-connect-btn');
+            card = connectBtn ? connectBtn.closest('.card') : null;
+        }
         if (!card) return null;
 
         var box = document.createElement('div');
@@ -405,6 +675,26 @@
         ].join(';');
         card.appendChild(box);
         return box;
+    }
+
+    function toggleConnectionCardMode(isSignedIn, info) {
+        var loginWrap = document.getElementById('mt5-login-form-wrap');
+        var sessionWrap = document.getElementById('mt5-connected-session-wrap');
+        var summaryEl = document.getElementById('mt5-session-summary');
+        if (loginWrap) {
+            loginWrap.classList.toggle('hidden', Boolean(isSignedIn));
+        }
+        if (sessionWrap) {
+            sessionWrap.classList.toggle('hidden', !isSignedIn);
+        }
+        if (summaryEl && isSignedIn) {
+            var saved = cfg.getSavedSession ? cfg.getSavedSession() : null;
+            var srv = (info && info.server) || (saved && saved.server) || 'MT5';
+            var mask = (info && info.maskedLogin) || (saved && saved.maskedLogin) || '';
+            var plat = (saved && saved.platform) || 'MT5';
+            var accId = (info && info.accountId) || (saved && saved.accountId) || '';
+            summaryEl.textContent = plat + ' • ' + srv + (mask ? (' (' + mask + ')') : '') + ' • ' + accId;
+        }
     }
 
     function setInlineMt5Status(kind, title, detail, showSettingsLink) {
@@ -499,6 +789,7 @@
         var connectBtn = document.getElementById('mt5-connect-btn');
 
         if (info) {
+            toggleConnectionCardMode(true, info);
             var label = formatDisplayLabel(info);
             if (topDot) {
                 topDot.className = 'dot animate-pulse';
@@ -541,6 +832,7 @@
                 false
             );
         } else {
+            toggleConnectionCardMode(false, null);
             if (topDot) {
                 topDot.className = 'dot dot-amber';
                 topDot.style.background = '';
@@ -559,12 +851,12 @@
                 badge.style.color = '';
             }
             if (pingPill) pingPill.classList.add('hidden');
-            if (brokerTag) brokerTag.textContent = '(Ready to Sync)';
-            if (cardSub) cardSub.textContent = 'JustMarkets-Demo • Cloudflare Proxy';
+            if (brokerTag) brokerTag.textContent = '(Sign in above)';
+            if (cardSub) cardSub.textContent = 'Sign in with your Demo or Live MT5 account';
             if (mt5BtnDot) mt5BtnDot.style.background = 'var(--red-500)';
             if (connectBtn) {
                 connectBtn.className = 'luminous-cta';
-                connectBtn.textContent = 'Connect / Sync Account';
+                connectBtn.textContent = 'Sync Account';
             }
             setInlineMt5Status('', '', '', false);
         }
@@ -577,7 +869,7 @@
         }
         var label = formatDisplayLabel(info);
         if (typeof mt5Connected !== 'undefined') mt5Connected = true;
-        if (typeof connectedBroker !== 'undefined') connectedBroker = info.server || 'JustMarkets-Demo';
+        if (typeof connectedBroker !== 'undefined') connectedBroker = info.server || 'MT5';
         if (typeof connectedServer !== 'undefined') connectedServer = label;
         if (typeof connectedLogin !== 'undefined') connectedLogin = info.maskedLogin || info.login || '';
         if (typeof accountBalance !== 'undefined' && typeof info.balance === 'number') {
@@ -597,6 +889,8 @@
             safeToast('Connected • ' + label);
         }
 
+        window.dispatchEvent(new CustomEvent('piptrader:account-session-changed', { detail: { connected: true, info: info } }));
+
         adapter.getAvailableSymbols()
             .then(function (symbols) {
                 populateDynamicBrokerSymbols(symbols);
@@ -613,7 +907,8 @@
         balanceSyncTimer = setInterval(syncBrokerAccountAndPositions, 6000);
 
         var autoRunEl = document.getElementById('auto-run-on-connect');
-        if (!silentToast && autoRunEl && autoRunEl.checked && typeof eaRunning !== 'undefined' && !eaRunning) {
+        var shouldResumeEa = typeof cfg.getPersistedEaRunning === 'function' && cfg.getPersistedEaRunning();
+        if ((shouldResumeEa || (!silentToast && autoRunEl && autoRunEl.checked)) && typeof eaRunning !== 'undefined' && !eaRunning) {
             window.startScalpingEA();
         }
     }
@@ -624,6 +919,9 @@
         activeTickSymbol = null;
         lastLoggedAccountSyncSig = '';
         breakEvenModifiedTickets = {};
+        initialSlDistByTicket = {};
+        trackedLivePositionsByTicket = {};
+        latestAccountMetrics = { balance: 0, equity: 0, margin: 0, currency: 'USD', currencySymbol: '$' };
         if (typeof eaRunning !== 'undefined' && eaRunning && typeof window.stopScalpingEA === 'function') {
             window.stopScalpingEA();
         }
@@ -633,11 +931,13 @@
         if (typeof connectedServer !== 'undefined') connectedServer = '';
         restoreDefaultSymbols();
         syncHeaderForLiveApi(null);
+        refreshAutoRiskUi();
         updateModalAccountStrip(null);
         if (typeof window.renderPositions === 'function') window.renderPositions();
         window.dispatchEvent(new CustomEvent('piptrader:broker-disconnected'));
+        window.dispatchEvent(new CustomEvent('piptrader:account-session-changed', { detail: { connected: false, info: null } }));
         safeLog('[TickerAll] Disconnected from TickerAll Cloud MT5.', 'text-amber-400');
-        safeToast('TickerAll Disconnected');
+        safeToast('MT5 Disconnected');
     }
 
     var pairDropdown = document.getElementById('ea-pair');
@@ -657,9 +957,7 @@
             return;
         }
         var pairEl = document.getElementById('ea-pair');
-        var lotEl = document.getElementById('ea-lot');
         var rawSymbol = (pairEl && pairEl.value) || 'XAUUSD';
-        var lot = parseFloat(lotEl && lotEl.value) || 0.01;
         var sideUpper = String(side || 'BUY').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
         var info = adapter.getConnectionInfo();
 
@@ -669,8 +967,8 @@
                 var isGold = typeof adapter.isGoldSymbol === 'function'
                     ? adapter.isGoldSymbol(exactCode)
                     : (exactCode.toUpperCase().indexOf('XAU') !== -1);
-                var slPips = isGold ? 15 : 6;
-                var tpPips = isGold ? 30 : 12;
+                var slPips = isGold ? 25 : 15;
+                var tpPips = Math.round(slPips * 1.8);
 
                 return adapter.getTick(exactCode)
                     .catch(function () { return adapter.getLatestQuote(exactCode) || {}; })
@@ -679,12 +977,15 @@
                             ? adapter.inferDecimalsAndPip(exactCode, quote.bid || quote.ask || 0)
                             : { decimals: symInfo.decimals || 2, pipSize: symInfo.pipSize || 0.1 };
                         var entry = sideUpper === 'BUY' ? (quote.ask || quote.bid || 0) : (quote.bid || quote.ask || 0);
+                        var slDist = slPips * meta.pipSize;
+                        var tpDist = tpPips * meta.pipSize;
                         var stopLoss = entry > 0
-                            ? Number((sideUpper === 'BUY' ? (entry - slPips * meta.pipSize) : (entry + slPips * meta.pipSize)).toFixed(meta.decimals))
+                            ? Number((sideUpper === 'BUY' ? (entry - slDist) : (entry + slDist)).toFixed(meta.decimals))
                             : 0;
                         var takeProfit = entry > 0
-                            ? Number((sideUpper === 'BUY' ? (entry + tpPips * meta.pipSize) : (entry - tpPips * meta.pipSize)).toFixed(meta.decimals))
+                            ? Number((sideUpper === 'BUY' ? (entry + tpDist) : (entry - tpDist)).toFixed(meta.decimals))
                             : 0;
+                        var lot = window.calculateRiskAdjustedLot(exactCode, entry, stopLoss, slDist);
 
                         safeLog(
                             '[TickerAll] POST /v1/accounts/' + info.accountId + '/orders -> ' +
@@ -705,6 +1006,7 @@
                             liveQuote: quote,
                             comment: 'PipTraderAI'
                         }).then(function (fill) {
+                            initialSlDistByTicket[String(fill.ticketId)] = slDist;
                             safeLog('[TickerAll] Order Filled Ticket #' + fill.ticketId + ' (' + exactCode + ' ' + sideUpper + ' ' + lot + ' lot | SL ' + stopLoss + ' | TP ' + takeProfit + ')', 'text-buy');
                             safeToast(sideUpper + ' Filled #' + fill.ticketId);
                             var listRef = getLivePositionsRef();
@@ -856,6 +1158,20 @@
         adapter.closePosition(pos.ticket, pos.pair, pos.lot)
             .then(function (res) {
                 pos.pnl = Number(res.realizedPnl || pos.pnl || 0);
+                var accId = (info && info.accountId) || cfg.getTickerAllAccountId();
+                if (accId) {
+                    recordLocalClosedTrade(accId, {
+                        ticket: pos.ticket,
+                        symbol: pos.pair,
+                        side: pos.side,
+                        lot: pos.lot,
+                        entry: pos.entry,
+                        closePrice: res.closePrice || 0,
+                        pnl: pos.pnl,
+                        timestamp: Date.now(),
+                        reason: reason || 'Manual Close'
+                    });
+                }
                 safeLog('[TickerAll] ' + res.statusMessage, pos.pnl >= 0 ? 'text-buy' : 'text-luminous');
                 originalCloseById.call(window, id, reason || 'TickerAll Close');
                 syncBrokerAccountAndPositions();
@@ -912,17 +1228,21 @@
     };
 
     // =========================================================================
-    // 2. LIVE MULTI-TIMEFRAME AUTO MT5 SCALPING ENGINE (4s POLL + isScanning LOCK)
+    // 2. REBUILT PROFITABLE MULTI-TIMEFRAME SCALPING ENGINE (M15 + M5 + M1)
+    //    - 5-second inline Web Worker loop + Wake Lock + Android background mode
+    //    - Dynamic 1.5% risk-adjusted lot sizing (min 0.01)
+    //    - Chop/Flat filter: |EMA20 - EMA50| < 0.5 * ATR(14)
+    //    - ATR-based SL (>= 25*pipSize / $2.50 Gold) & 1:1.8 R:R TP
+    //    - Max 1 open position per symbol
+    //    - 5-minute (300s) mandatory cooldown after any closed loss
+    //    - Trailing Break-Even at +1.0x SL via PATCH /positions/{ticket} (/orders fallback)
     // =========================================================================
     function evaluateAndRunLiveRobotCycle() {
         if (!adapter.isConnected() || typeof eaRunning === 'undefined' || !eaRunning || isScanning) return;
         isScanning = true;
 
         var pairEl = document.getElementById('ea-pair');
-        var lotEl = document.getElementById('ea-lot');
         var selectedRaw = (pairEl && pairEl.value) || 'XAUUSD';
-        var autoLot = Number(parseFloat(lotEl && lotEl.value) || 0.01);
-        if (!isFinite(autoLot) || autoLot <= 0) autoLot = 0.01;
         var connInfo = adapter.getConnectionInfo();
         var accId = (connInfo && connInfo.accountId) || cfg.getTickerAllAccountId();
 
@@ -934,45 +1254,44 @@
                     : { decimals: symInfo.decimals || 2, pipSize: symInfo.pipSize || 0.1 };
                 var decimals = meta.decimals;
                 var pipSize = meta.pipSize;
-                var isGold = typeof adapter.isGoldSymbol === 'function'
-                    ? adapter.isGoldSymbol(resolvedSymbol)
-                    : (resolvedSymbol.toUpperCase().indexOf('XAU') !== -1);
 
-                // 1) M1 candles (4h), 2) M5 candles (12h), 3) live quote, 4) live open positions
+                // Fetch M15 (24h), M5 (12h), M1 (4h), live quote, and live open positions in parallel
                 return Promise.all([
-                    adapter.getHistoricalCandles({ symbol: resolvedSymbol, timeframe: 'M1', hours: 4 }),
+                    adapter.getHistoricalCandles({ symbol: resolvedSymbol, timeframe: 'M15', hours: 24 }),
                     adapter.getHistoricalCandles({ symbol: resolvedSymbol, timeframe: 'M5', hours: 12 }),
+                    adapter.getHistoricalCandles({ symbol: resolvedSymbol, timeframe: 'M1', hours: 4 }),
                     adapter.getTick(resolvedSymbol),
                     adapter.getOpenPositions()
                 ]).then(function (results) {
-                    var m1Candles = results[0] || [];
+                    var m15Candles = results[0] || [];
                     var m5Candles = results[1] || [];
-                    var quote = results[2] || {};
-                    var remotePositions = Array.isArray(results[3]) ? results[3] : [];
+                    var m1Candles = results[2] || [];
+                    var quote = results[3] || {};
+                    var remotePositions = Array.isArray(results[4]) ? results[4] : [];
 
                     if (quote && (quote.bid > 0 || quote.ask > 0)) {
                         updateQuoteStrip(symInfo, quote, selectedRaw);
                     }
                     applyRemotePositions(remotePositions, connInfo);
 
-                    var evalRes = adapter.evaluateScalpSignal(m1Candles, m5Candles);
+                    var evalRes = adapter.evaluateScalpSignal(m1Candles, m5Candles, m15Candles, resolvedSymbol);
+                    var slDist = Number(evalRes.slDistance || (25 * pipSize));
+                    var tpDist = Number(evalRes.tpDistance || (1.8 * slDist));
+                    var calcLot = window.calculateRiskAdjustedLot(resolvedSymbol, quote.ask || quote.bid || 0, 0, slDist);
                     var bidStr = quote && quote.bid > 0 ? Number(quote.bid).toFixed(decimals) : '-';
                     var askStr = quote && quote.ask > 0 ? Number(quote.ask).toFixed(decimals) : '-';
-                    var m5Info = evalRes.m5Ema20 != null && evalRes.m5Ema50 != null
-                        ? ('M5 ' + evalRes.m5Bias + ' (EMA20 ' + evalRes.m5Ema20.toFixed(decimals) + ' / EMA50 ' + evalRes.m5Ema50.toFixed(decimals) + ')')
-                        : ('M5 ' + evalRes.m5Bias);
-                    var m1Info = evalRes.m1Ema9 != null
-                        ? ('M1 EMA9 ' + evalRes.m1Ema9.toFixed(decimals) + ' | Close ' + Number(evalRes.lastM1Close || 0).toFixed(decimals))
-                        : ('M1 bars ' + m1Candles.length);
 
-                    // Break-even management on active tickets
+                    // Trailing Break-Even Protection: move SL to entry once profit >= +1.0x SL
                     if (quote && quote.bid > 0 && quote.ask > 0) {
-                        var beTriggerDist = (isGold ? 15 : 6) * pipSize;
                         remotePositions.forEach(function (pos) {
                             if (!pos || pos.symbol !== resolvedSymbol || !pos.entry || breakEvenModifiedTickets[pos.ticket]) return;
+                            var storedSlDist = initialSlDistByTicket[String(pos.ticket)];
+                            var posSlDist = (isFinite(storedSlDist) && storedSlDist > 0)
+                                ? storedSlDist
+                                : ((pos.sl > 0 && Math.abs(pos.entry - pos.sl) > 0) ? Math.abs(pos.entry - pos.sl) : slDist);
                             var curPrice = pos.side === 'BUY' ? quote.bid : quote.ask;
                             var move = pos.side === 'BUY' ? (curPrice - pos.entry) : (pos.entry - curPrice);
-                            if (move >= beTriggerDist) {
+                            if (posSlDist > 0 && move >= posSlDist) {
                                 breakEvenModifiedTickets[pos.ticket] = true;
                                 var newSl = Number(pos.entry.toFixed(decimals));
                                 adapter.modifyPosition({
@@ -982,7 +1301,7 @@
                                     tp: Number(pos.tp || 0),
                                     comment: 'PipTraderAI BE'
                                 }).then(function (modRes) {
-                                    safeLog('[EA BE] ' + modRes.statusMessage, 'text-buy');
+                                    safeLog('[EA BE +1R] ' + modRes.statusMessage + ' (SL moved to Break-Even)', 'text-buy');
                                 }).catch(function () {
                                     delete breakEvenModifiedTickets[pos.ticket];
                                 });
@@ -990,23 +1309,28 @@
                         });
                     }
 
+                    // Count open positions for this specific symbol (Max 1 open position per symbol)
+                    var symbolOpenPositions = remotePositions.filter(function (p) {
+                        return p && String(p.symbol || '').toUpperCase() === String(resolvedSymbol).toUpperCase();
+                    });
+
                     if (evalRes.signal === 'BUY' || evalRes.signal === 'SELL') {
                         var side = evalRes.signal;
                         var now = Date.now();
-                        var cooldownRemainingMs = EA_COOLDOWN_MS - (now - lastEaEntryTimestamp);
+                        var lastLossTs = getLastClosedLossTimestamp(accId);
+                        var lossCooldownRemainingMs = lastLossTs > 0 ? (EA_LOSS_COOLDOWN_MS - (now - lastLossTs)) : 0;
 
-                        if (remotePositions.length >= EA_MAX_OPEN_POSITIONS) {
+                        if (symbolOpenPositions.length >= EA_MAX_OPEN_PER_SYMBOL) {
                             safeLog(
-                                '[EA Scan] ' + resolvedSymbol + ' SETUP ' + side + ' (' + evalRes.triggerType + ') skipped — max ' +
-                                EA_MAX_OPEN_POSITIONS + ' concurrent open positions (' + remotePositions.length + ' open).',
+                                '[EA Guard] ' + resolvedSymbol + ' ' + side + ' skipped — max 1 open position per symbol (' + symbolOpenPositions.length + ' active).',
                                 'text-amber-400'
                             );
                             return;
                         }
-                        if (cooldownRemainingMs > 0) {
+                        if (lossCooldownRemainingMs > 0) {
                             safeLog(
-                                '[EA Scan] ' + resolvedSymbol + ' SETUP ' + side + ' (' + evalRes.triggerType + ') paused — cooldown ' +
-                                Math.ceil(cooldownRemainingMs / 1000) + 's remaining.',
+                                '[EA Cooldown] ' + resolvedSymbol + ' ' + side + ' paused — 5m post-loss cooldown (' +
+                                Math.ceil(lossCooldownRemainingMs / 1000) + 's left).',
                                 'text-amber-400'
                             );
                             return;
@@ -1021,49 +1345,45 @@
                             return;
                         }
 
-                        // Enforce minimum stop distance of at least 15 pips ($1.50) on Gold
-                        var slPips = isGold ? 15 : 6;
-                        var tpPips = isGold ? 30 : 12;
                         var stopLoss = side === 'BUY'
-                            ? Number((entryPrice - slPips * pipSize).toFixed(decimals))
-                            : Number((entryPrice + slPips * pipSize).toFixed(decimals));
+                            ? Number((entryPrice - slDist).toFixed(decimals))
+                            : Number((entryPrice + slDist).toFixed(decimals));
                         var takeProfit = side === 'BUY'
-                            ? Number((entryPrice + tpPips * pipSize).toFixed(decimals))
-                            : Number((entryPrice - tpPips * pipSize).toFixed(decimals));
+                            ? Number((entryPrice + tpDist).toFixed(decimals))
+                            : Number((entryPrice - tpDist).toFixed(decimals));
+                        var orderLot = window.calculateRiskAdjustedLot(resolvedSymbol, entryPrice, stopLoss, slDist);
+                        var slPipsVal = Math.max(1, Math.round(slDist / pipSize));
+                        var tpPipsVal = Math.max(1, Math.round(tpDist / pipSize));
 
                         lastTradedCandleTs = evalRes.lastM1Time || now;
-                        lastEaEntryTimestamp = now;
 
                         safeLog(
-                            '[EA SETUP] ' + resolvedSymbol + ' ' + side + ' DETECTED (' + evalRes.reason + ') | ' +
+                            '[EA SETUP] ' + resolvedSymbol + ' ' + side + ' (' + evalRes.reason + ') | ' +
                             'Entry ' + entryPrice.toFixed(decimals) + ' | SL ' + stopLoss.toFixed(decimals) +
-                            ' (' + slPips + 'p) | TP ' + takeProfit.toFixed(decimals) + ' (' + tpPips + 'p) | Vol ' + autoLot,
+                            ' (' + slDist.toFixed(decimals) + ') | TP ' + takeProfit.toFixed(decimals) +
+                            ' (1:1.8) | Risk Lot ' + orderLot.toFixed(2),
                             side === 'BUY' ? 'text-buy' : 'text-luminous'
-                        );
-                        safeLog(
-                            '[EA ORDER] POST /v1/accounts/' + accId + '/orders -> ' +
-                            side + ' ' + autoLot + ' ' + resolvedSymbol + ' (SL ' + stopLoss + ', TP ' + takeProfit + ')...',
-                            'text-amber-400'
                         );
 
                         return adapter.placeOrder({
                             symbol: resolvedSymbol,
                             side: side,
-                            lotSize: autoLot,
-                            slPips: slPips,
-                            tpPips: tpPips,
+                            lotSize: orderLot,
+                            slPips: slPipsVal,
+                            tpPips: tpPipsVal,
                             slPrice: stopLoss,
                             tpPrice: takeProfit,
                             liveQuote: quote,
                             comment: 'PipTraderAI'
                         }).then(function (fill) {
+                            initialSlDistByTicket[String(fill.ticketId)] = slDist;
                             safeLog(
-                                '[EA FILLED] Ticket #' + fill.ticketId + ' | ' + resolvedSymbol + ' ' + side + ' ' + autoLot +
+                                '[EA FILLED] Ticket #' + fill.ticketId + ' | ' + resolvedSymbol + ' ' + side + ' ' + orderLot.toFixed(2) +
                                 ' lot @ ' + (fill.entryPrice ? Number(fill.entryPrice).toFixed(decimals) : entryPrice.toFixed(decimals)) +
                                 ' | SL ' + stopLoss.toFixed(decimals) + ' | TP ' + takeProfit.toFixed(decimals),
                                 'text-buy'
                             );
-                            safeToast('EA ' + side + ' Filled #' + fill.ticketId);
+                            safeToast('EA ' + side + ' Filled #' + fill.ticketId + ' (' + orderLot.toFixed(2) + ' lot)');
                             var listRef = getLivePositionsRef();
                             if (listRef) {
                                 listRef.unshift({
@@ -1071,7 +1391,7 @@
                                     ticket: String(fill.ticketId),
                                     pair: resolvedSymbol,
                                     side: side,
-                                    lot: autoLot,
+                                    lot: orderLot,
                                     entry: fill.entryPrice || entryPrice,
                                     sl: stopLoss,
                                     tp: takeProfit,
@@ -1083,8 +1403,6 @@
                             }
                             syncBrokerAccountAndPositions({ forceLog: true, source: 'EA Fill Sync' });
                         }).catch(function (orderErr) {
-                            // Release entry cooldown/bar lock if broker rejected the order
-                            lastEaEntryTimestamp = 0;
                             lastTradedCandleTs = 0;
                             var errCode = orderErr && orderErr.bridgeErrorCode;
                             var prefix = errCode === 'BROKER_REJECTED' ? '[BROKER_REJECTED] ' : '[EA ORDER ERROR] ';
@@ -1096,14 +1414,17 @@
                             safeToast(errCode === 'BROKER_REJECTED' ? 'BROKER_REJECTED — check Journal' : ('EA Order Error: ' + ((orderErr && orderErr.message) || 'Failed')));
                         });
                     } else {
-                        var statusSig = [resolvedSymbol, evalRes.m5Bias, evalRes.lastM1Time || 0, remotePositions.length].join('|');
+                        var statusSig = [resolvedSymbol, evalRes.m15Bias, evalRes.m5Bias, evalRes.chopFiltered ? 'CHOP' : 'OK', evalRes.lastM1Time || 0, symbolOpenPositions.length].join('|');
                         if (statusSig !== lastLoggedWaitKey) {
                             lastLoggedWaitKey = statusSig;
+                            var rsiLabel = evalRes.m1Rsi != null ? ('RSI14 ' + evalRes.m1Rsi.toFixed(1)) : 'RSI -';
+                            var atrLabel = evalRes.m1Atr != null ? ('ATR ' + evalRes.m1Atr.toFixed(decimals)) : '';
                             safeLog(
-                                '[EA Scan] ' + resolvedSymbol + ' | Bid ' + bidStr + ' / Ask ' + askStr + ' | ' +
-                                m5Info + ' | ' + m1Info + ' | Open ' + remotePositions.length + '/' + EA_MAX_OPEN_POSITIONS +
-                                ' -> WAIT (' + evalRes.reason + ')',
-                                'text-slate-400'
+                                '[EA Scan] ' + resolvedSymbol + ' | Bid ' + bidStr + '/Ask ' + askStr +
+                                ' | M15 ' + evalRes.m15Bias + ' / M5 ' + evalRes.m5Bias +
+                                ' | ' + rsiLabel + (atrLabel ? ' | ' + atrLabel : '') +
+                                ' | Lot ' + calcLot.toFixed(2) + ' | Open ' + symbolOpenPositions.length + '/1 -> WAIT (' + evalRes.reason + ')',
+                                evalRes.chopFiltered ? 'text-amber-400' : 'text-slate-400'
                             );
                         }
                     }
@@ -1124,17 +1445,23 @@
 
     window.startScalpingEA = function () {
         if (!adapter.isConnected()) {
-            safeToast('Connect your TickerAll account first');
-            openSettingsModal();
+            safeToast('Sign in to your MT5 account first');
             return;
         }
         var info = adapter.getConnectionInfo();
         var label = formatDisplayLabel(info);
         if (typeof mt5Connected !== 'undefined') mt5Connected = true;
-        if (typeof connectedBroker !== 'undefined') connectedBroker = info.server || 'JustMarkets-Demo';
+        if (typeof connectedBroker !== 'undefined') connectedBroker = info.server || 'MT5';
         if (typeof connectedServer !== 'undefined') connectedServer = label;
 
         if (typeof eaRunning !== 'undefined') eaRunning = true;
+        if (typeof cfg.setPersistedEaRunning === 'function') cfg.setPersistedEaRunning(true);
+        setBackgroundBadgeVisible(true);
+        acquireScreenWakeLock();
+        if (window.AndroidAiBridge && typeof window.AndroidAiBridge.setBackgroundExecutionActive === 'function') {
+            try { window.AndroidAiBridge.setBackgroundExecutionActive(true); } catch (_) {}
+        }
+
         var dot = document.getElementById('ea-status-dot');
         if (dot) dot.className = 'dot dot-luminous animate-pulse';
         var statusText = document.getElementById('ea-status-text');
@@ -1151,9 +1478,8 @@
         var pairVal = (document.getElementById('ea-pair') && document.getElementById('ea-pair').value) || 'XAUUSD';
         lastLoggedWaitKey = '';
         lastResolvedSymbolDisplay = '';
-        if (robotEaTimer) clearInterval(robotEaTimer);
+        stopBackgroundEaScheduler();
 
-        // Auto-resolve broker symbols via GET /v1/accounts/{accountId}/symbols before starting live 4s scan loop
         adapter.getAvailableSymbols()
             .then(function (symbols) {
                 if (symbols && symbols.length) {
@@ -1168,21 +1494,23 @@
                 if (typeof eaRunning === 'undefined' || !eaRunning) return;
                 var resolvedName = (symInfo && symInfo.code) || pairVal;
                 safeLog(
-                    '[EA STARTED] Live 4s Multi-Timeframe Scalper active on ' + label +
-                    ' | Symbol: ' + resolvedName + ' (M5 EMA20/50 + M1 EMA9 | Max ' + EA_MAX_OPEN_POSITIONS + ' pos | 60s cooldown)',
+                    '[EA STARTED] Background 5s Web Worker active on ' + label +
+                    ' | ' + resolvedName + ' (M15+M5 Trend + Chop Filter + M1 RSI Pullback + ATR 1:1.8 | Max 1 pos/sym | 5m post-loss cooldown)',
                     'text-luminous'
                 );
-                safeToast('EA Active on ' + resolvedName + ' (4s live scan)');
+                safeToast('Background EA Active on ' + resolvedName + ' — safe to switch to MT5');
                 evaluateAndRunLiveRobotCycle();
-                if (robotEaTimer) clearInterval(robotEaTimer);
-                robotEaTimer = setInterval(evaluateAndRunLiveRobotCycle, EA_POLL_INTERVAL_MS);
+                startBackgroundEaScheduler(evaluateAndRunLiveRobotCycle);
             });
     };
 
     window.stopScalpingEA = function () {
-        if (robotEaTimer) {
-            clearInterval(robotEaTimer);
-            robotEaTimer = null;
+        stopBackgroundEaScheduler();
+        releaseScreenWakeLock();
+        setBackgroundBadgeVisible(false);
+        if (typeof cfg.setPersistedEaRunning === 'function') cfg.setPersistedEaRunning(false);
+        if (window.AndroidAiBridge && typeof window.AndroidAiBridge.setBackgroundExecutionActive === 'function') {
+            try { window.AndroidAiBridge.setBackgroundExecutionActive(false); } catch (_) {}
         }
         isScanning = false;
         if (typeof originalStopEA === 'function') {
@@ -1191,15 +1519,19 @@
     };
 
     function syncAccountIdInputs(accountId) {
-        var cardInput = document.getElementById('card-tickerall-account-id');
         var modalInput = shadow ? shadow.getElementById('m-tickerall-account-id') : null;
-        if (cardInput && cardInput.value !== accountId) cardInput.value = accountId;
-        if (modalInput && modalInput.value !== accountId) modalInput.value = accountId;
+        if (modalInput && modalInput.value !== accountId) modalInput.value = accountId || '';
     }
 
     function connectToTickerAllAccount(opts) {
         var isStartup = Boolean(opts && opts.isStartup);
-        var accountId = cfg.setTickerAllAccountId((opts && opts.accountId) || cfg.getTickerAllAccountId());
+        var rawId = (opts && opts.accountId) || cfg.getTickerAllAccountId();
+        var accountId = String(rawId || '').trim();
+        if (!accountId) {
+            toggleConnectionCardMode(false, null);
+            return Promise.resolve(null);
+        }
+        cfg.setTickerAllAccountId(accountId);
         syncAccountIdInputs(accountId);
 
         var connectBtn = document.getElementById('mt5-connect-btn');
@@ -1261,16 +1593,93 @@
             if (connectBtn) {
                 connectBtn.disabled = false;
                 connectBtn.className = 'luminous-cta';
-                connectBtn.textContent = adapter.isConnected() ? 'Sync Account' : 'Connect / Sync Account';
+                connectBtn.textContent = 'Sync Account';
             }
         });
     }
 
-    // Wire the Auto MT5 card's Connect / Sync Account, Disconnect, and Test buttons
+    // Per-User Demo/Live Login via POST /v1/sessions (NEVER stores password)
+    window.loginMt5Session = function (overrideCreds) {
+        var platEl = document.getElementById('mt5-login-platform');
+        var srvEl = document.getElementById('mt5-login-server');
+        var idEl = document.getElementById('mt5-login-id');
+        var pwEl = document.getElementById('mt5-login-password');
+        var submitBtn = document.getElementById('mt5-login-submit-btn');
+
+        var platform = (overrideCreds && overrideCreds.broker) || (platEl && platEl.value) || 'MT5';
+        var server = String((overrideCreds && overrideCreds.server) || (srvEl && srvEl.value) || '').trim();
+        var loginId = String((overrideCreds && overrideCreds.account) || (idEl && idEl.value) || '').trim();
+        var password = String((overrideCreds && overrideCreds.password) || (pwEl && pwEl.value) || '');
+
+        if (!server || !loginId || !password) {
+            var missingMsg = 'Enter your Broker Server, numeric MT5 Login ID, and Password.';
+            setInlineMt5Status('err', 'Credentials Required', missingMsg, false);
+            safeToast(missingMsg);
+            return Promise.resolve(null);
+        }
+
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Creating MT5 Session...';
+        }
+        setInlineMt5Status('warn', 'Authenticating MT5 Session...', 'POST /v1/sessions (' + platform + ' • ' + server + ')', false);
+        safeLog('[Session] POST /v1/sessions for ' + platform + ' ' + server + ' (' + cfg.maskLoginId(loginId) + ')...', 'text-amber-400');
+
+        return adapter.createSession({
+            broker: platform,
+            server: server,
+            account: Number(loginId),
+            password: password,
+            terminalType: 'MOBILE'
+        }).then(function (sess) {
+            // Immediately wipe password from DOM memory — NEVER store password
+            if (pwEl) pwEl.value = '';
+            cfg.saveSession({
+                accountId: sess.accountId,
+                server: sess.server,
+                maskedLogin: sess.maskedLogin,
+                platform: sess.platform,
+                isDemoPreset: false
+            });
+            safeLog('[Session] Created private session ' + sess.accountId + ' (' + sess.server + ' ' + sess.maskedLogin + ').', 'text-buy');
+            return connectToTickerAllAccount({ isStartup: false, accountId: sess.accountId });
+        }).catch(function (err) {
+            var errMsg = (err && err.message) ? err.message : String(err || 'MT5 Login failed');
+            setCardErrorBadge(err);
+            setInlineMt5Status('err', 'MT5 Login Failed', errMsg, false);
+            safeLog('[Session ERROR] ' + errMsg, 'text-luminous');
+            safeToast('MT5 Login Failed');
+            return null;
+        }).finally(function () {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = (typeof svgIcon === 'function' ? svgIcon('plug-zap', 15) : '') + '<span>Login &amp; Connect MT5</span>';
+            }
+        });
+    };
+
+    // Small separate Demo Preset loader for testing
+    window.loadDemoPresetAccount = function () {
+        var demoId = cfg.defaultAccountId;
+        cfg.saveSession({
+            accountId: demoId,
+            server: 'JustMarkets-Demo',
+            maskedLogin: '****6868',
+            platform: 'MT5',
+            isDemoPreset: true
+        });
+        safeLog('[Session] Loading Demo Preset (' + demoId + ' / JustMarkets-Demo)...', 'text-amber-400');
+        return connectToTickerAllAccount({ isStartup: false, accountId: demoId });
+    };
+
+    // Wire the Auto MT5 card's Sync Account, Disconnect, and Test buttons
     window.toggleMT5Connection = function () {
-        var cardInput = document.getElementById('card-tickerall-account-id');
-        var rawId = cardInput ? cardInput.value : cfg.getTickerAllAccountId();
-        connectToTickerAllAccount({ isStartup: false, accountId: rawId });
+        var accId = cfg.getTickerAllAccountId();
+        if (!accId) {
+            safeToast('Sign in with your MT5 credentials or Load Demo Preset');
+            return;
+        }
+        connectToTickerAllAccount({ isStartup: false, accountId: accId });
     };
 
     function clearLivePositionsState() {
@@ -1286,12 +1695,8 @@
 
     function performDisconnectAndCleanup() {
         var activeInfo = adapter.getConnectionInfo();
-        var cardInput = document.getElementById('card-tickerall-account-id');
-        var modalInput = shadow ? shadow.getElementById('m-tickerall-account-id') : null;
         var targetAccountId = String(
             (activeInfo && activeInfo.accountId) ||
-            (cardInput && cardInput.value) ||
-            (modalInput && modalInput.value) ||
             cfg.getTickerAllAccountId() ||
             ''
         ).trim();
@@ -1299,6 +1704,9 @@
         // 1. Clear localStorage session & local live state
         if (typeof cfg.clearTickerAllAccountId === 'function') {
             cfg.clearTickerAllAccountId();
+        }
+        if (typeof cfg.setPersistedEaRunning === 'function') {
+            cfg.setPersistedEaRunning(false);
         }
         clearLivePositionsState();
         if (adapter.isConnected()) {
@@ -1338,8 +1746,11 @@
     };
 
     window.testTickerAllEngine = function () {
-        var cardInput = document.getElementById('card-tickerall-account-id');
-        var savedId = cfg.setTickerAllAccountId(cardInput ? cardInput.value : cfg.getTickerAllAccountId());
+        var savedId = cfg.getTickerAllAccountId();
+        if (!savedId) {
+            safeToast('Sign in to your MT5 account first');
+            return;
+        }
         syncAccountIdInputs(savedId);
 
         var testBtn = document.getElementById('mt5-test-engine-btn');
@@ -1365,7 +1776,8 @@
             var ev = res.evaluation || { signal: 'WAIT', reason: 'No evaluation' };
             var detail =
                 '200 OK (' + res.health.latencyMs + 'ms) • ' + label + '\n' +
-                'Balance: ' + Number(acc.balance || 0).toFixed(2) + ' | Equity: ' + Number(acc.equity || acc.balance || 0).toFixed(2) + ' | Open Tickets: ' + posCount + '\n' +
+                'Balance: ' + Number(acc.balance || 0).toFixed(2) + ' ' + (acc.currency || 'USD') +
+                ' | Equity: ' + Number(acc.equity || acc.balance || 0).toFixed(2) + ' | Open Tickets: ' + posCount + '\n' +
                 'Engine (' + res.symbol + '): ' + ev.signal + ' — ' + ev.reason + ' (Dry-Run: no order placed)';
             setInlineMt5Status('ok', 'TickerAll Engine Verified', detail, false);
             safeLog('[DRY-RUN OK] ' + label + ' (' + res.health.latencyMs + 'ms) | Open: ' + posCount + ' | Signal: ' + ev.signal, 'text-buy');
@@ -1385,14 +1797,6 @@
             }
         });
     };
-
-    var cardAccInput = document.getElementById('card-tickerall-account-id');
-    if (cardAccInput) {
-        cardAccInput.addEventListener('change', function () {
-            var saved = cfg.setTickerAllAccountId(cardAccInput.value);
-            syncAccountIdInputs(saved);
-        });
-    }
 
     // =========================================================================
     // 3. TICKERALL CLOUD MT5 SETTINGS MODAL + DRY-RUN CHECK
@@ -1504,16 +1908,29 @@
         '      </div>',
         '      <div id="m-account-strip" class="acct-box"></div>',
         '      <div class="field">',
-        '        <span class="lbl">Proxy Endpoint (Read-Only)</span>',
-        '        <div class="ro-url">https://tickerall-proxy.hommiebrian23.workers.dev</div>',
-        '        <div class="hint">Authorization Bearer header is injected automatically by your Cloudflare Worker.</div>',
+        '        <label class="lbl" for="m-login-platform">Platform (MT5 / MT4)</label>',
+        '        <select id="m-login-platform" class="inp" style="background:#0d111b;color:#fff;"><option value="MT5">MT5</option><option value="MT4">MT4</option></select>',
         '      </div>',
         '      <div class="field">',
-        '        <label class="lbl" for="m-tickerall-account-id">TickerAll Account ID</label>',
-        '        <input id="m-tickerall-account-id" class="inp" type="text" autocomplete="off" placeholder="cmxfws57gaq2gtl01nofw8gk3">',
-        '        <div class="hint" id="m-account-hint">Default: cmxfws57gaq2gtl01nofw8gk3 (JustMarkets-Demo). Saved in localStorage.</div>',
+        '        <label class="lbl" for="m-login-server">Broker Server</label>',
+        '        <input id="m-login-server" class="inp" type="text" autocomplete="off" placeholder="JustMarkets-Demo">',
         '      </div>',
-        '      <button type="button" id="m-connect-btn" class="cta">Connect / Sync Account</button>',
+        '      <div class="field">',
+        '        <label class="lbl" for="m-login-id">MT5 Login ID</label>',
+        '        <input id="m-login-id" class="inp" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 51234567">',
+        '      </div>',
+        '      <div class="field">',
+        '        <label class="lbl" for="m-login-password">MT5 Password (Never Stored)</label>',
+        '        <input id="m-login-password" class="inp" type="password" autocomplete="off" placeholder="Trading password">',
+        '      </div>',
+        '      <button type="button" id="m-login-btn" class="cta">Login &amp; Connect MT5</button>',
+        '      <button type="button" id="m-demo-btn" class="btn-slate">Load Demo Preset</button>',
+        '      <div class="field" style="margin-top:10px;">',
+        '        <label class="lbl" for="m-tickerall-account-id">Or Connect Existing Session Account ID</label>',
+        '        <input id="m-tickerall-account-id" class="inp" type="text" autocomplete="off" placeholder="Session accountId">',
+        '        <div class="hint">Private per-device session stored in localStorage.</div>',
+        '      </div>',
+        '      <button type="button" id="m-connect-btn" class="btn-slate">Sync Existing Account ID</button>',
         '      <button type="button" id="m-dry-run-btn" class="test-cta">Test TickerAll Engine</button>',
         '      <div id="m-dry-run-output" class="dry-box"></div>',
         '      <button type="button" id="m-disconnect-btn" class="btn-slate">Disconnect</button>',
@@ -1614,11 +2031,59 @@
         if (e.target === shadow.getElementById('m-backdrop')) closeSettingsModal();
     });
 
-    // Connect / Sync Account -> GET /v1/accounts/{accountId}
+    // Login via POST /v1/sessions from Settings Modal
+    shadow.getElementById('m-login-btn').addEventListener('click', function () {
+        var btn = shadow.getElementById('m-login-btn');
+        var platform = (shadow.getElementById('m-login-platform') || {}).value || 'MT5';
+        var server = String((shadow.getElementById('m-login-server') || {}).value || '').trim();
+        var account = String((shadow.getElementById('m-login-id') || {}).value || '').trim();
+        var pwEl = shadow.getElementById('m-login-password');
+        var password = String((pwEl && pwEl.value) || '');
+
+        if (!server || !account || !password) {
+            showMsg('Enter Broker Server, numeric MT5 Login ID, and Password.', 'err');
+            return;
+        }
+        btn.disabled = true;
+        btn.textContent = 'Creating MT5 Session...';
+        showMsg('', '');
+        window.loginMt5Session({ broker: platform, server: server, account: account, password: password })
+            .then(function (info) {
+                if (pwEl) pwEl.value = '';
+                if (info) {
+                    setModalConnBadge(true, 'Connected');
+                    showMsg('Connected (200 OK) — ' + formatDisplayLabel(info), 'ok');
+                }
+            }).finally(function () {
+                btn.disabled = false;
+                btn.textContent = 'Login & Connect MT5';
+            });
+    });
+
+    shadow.getElementById('m-demo-btn').addEventListener('click', function () {
+        var btn = shadow.getElementById('m-demo-btn');
+        btn.disabled = true;
+        btn.textContent = 'Loading Demo Preset...';
+        showMsg('', '');
+        window.loadDemoPresetAccount().then(function (info) {
+            if (info) {
+                setModalConnBadge(true, 'Connected');
+                showMsg('Demo Preset Connected — ' + formatDisplayLabel(info), 'ok');
+            }
+        }).finally(function () {
+            btn.disabled = false;
+            btn.textContent = 'Load Demo Preset';
+        });
+    });
+
+    // Connect / Sync Existing Account ID -> GET /v1/accounts/{accountId}
     shadow.getElementById('m-connect-btn').addEventListener('click', function () {
         var btn = shadow.getElementById('m-connect-btn');
         var savedId = persistAccountInputFromModal();
-
+        if (!savedId) {
+            showMsg('Enter a valid session Account ID or sign in with your MT5 credentials above.', 'err');
+            return;
+        }
         btn.disabled = true;
         btn.textContent = 'Syncing Account...';
         showMsg('', '');
@@ -1636,7 +2101,7 @@
             }
         }).finally(function () {
             btn.disabled = false;
-            btn.textContent = 'Connect / Sync Account';
+            btn.textContent = 'Sync Existing Account ID';
         });
     });
 
@@ -1645,6 +2110,10 @@
         var btn = shadow.getElementById('m-dry-run-btn');
         var outBox = shadow.getElementById('m-dry-run-output');
         var savedId = persistAccountInputFromModal();
+        if (!savedId) {
+            showMsg('Sign in with your MT5 credentials or Load Demo Preset first.', 'err');
+            return;
+        }
         var pairEl = document.getElementById('ea-pair');
         var activeSymbol = (pairEl && pairEl.value) || 'XAUUSD';
         var autoTradeOn = typeof eaRunning !== 'undefined' && Boolean(eaRunning);
@@ -1684,7 +2153,7 @@
 
             var summaryLines = [
                 'HEALTH    : 200 OK (' + res.health.latencyMs + 'ms) @ /v1/accounts/' + savedId,
-                'ACCOUNT   : ' + label + ' | Bal ' + Number(acc.balance || 0).toFixed(2) + ' | Eq ' + Number(acc.equity || acc.balance || 0).toFixed(2) + ' | Margin ' + Number(acc.margin || 0).toFixed(2),
+                'ACCOUNT   : ' + label + ' | Bal ' + Number(acc.balance || 0).toFixed(2) + ' ' + (acc.currency || 'USD') + ' | Eq ' + Number(acc.equity || acc.balance || 0).toFixed(2) + ' | Margin ' + Number(acc.margin || 0).toFixed(2),
                 'POSITIONS : ' + posCount + ' open ticket(s)',
                 'QUOTE     : ' + sym + ' | Bid ' + Number(tick.bid || 0).toFixed(dec) + ' | Ask ' + Number(tick.ask || 0).toFixed(dec) + ' | Spd ' + Number(tick.spread || 0).toFixed(dec),
                 'CANDLES   : ' + res.candlesCount + ' ' + res.timeframe + ' bars | EMA8 ' + emaFastVal + ' | EMA21 ' + emaSlowVal + ' | RSI14 ' + (ev.rsi14 != null ? ev.rsi14.toFixed(1) : '-'),
@@ -1728,12 +2197,18 @@
     });
 
     // =========================================================================
-    // 4. STARTUP CONNECTION CHECK ON APP LOAD
-    // Automatically calls GET /v1/accounts/{accountId}, updates top-right pill
-    // to Connected (green), displays JustMarkets-Demo (****6868), and polls
-    // live equity & open tickets.
+    // 4. PER-DEVICE STARTUP SESSION RESTORE (NO SHARED DEMO AUTO-LOGIN)
     // =========================================================================
     hydrateAccountInput();
     refreshModalView();
-    connectToTickerAllAccount({ isStartup: true });
+    refreshAutoRiskUi();
+    var savedSession = typeof cfg.getSavedSession === 'function' ? cfg.getSavedSession() : null;
+    if (savedSession && savedSession.accountId) {
+        toggleConnectionCardMode(true, savedSession);
+        connectToTickerAllAccount({ isStartup: true, accountId: savedSession.accountId });
+    } else {
+        toggleConnectionCardMode(false, null);
+        syncHeaderForLiveApi(null);
+        safeLog('[SYS] Sign in with your MT5 Demo/Live credentials or tap Load Demo Preset.', 'text-slate-400');
+    }
 })();

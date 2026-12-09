@@ -1217,11 +1217,12 @@
                         <span id="ai-gemini-key-badge" style="font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:999px; background:rgba(148,163,184,0.14); color:var(--text-400);">Optional</span>
                     </summary>
                     <div style="display:flex; gap:6px; margin-top:8px; align-items:center;">
-                        <input id="ai-gemini-key-input" type="password" class="field-input field-mono" placeholder="Paste Gemini API key (AIza...)" autocomplete="off" style="flex:1; min-height:40px; padding:8px 10px; border-radius:9px; background:var(--bg-elevated); border:1px solid var(--border-subtle); font-size:11.5px;">
-                        <button type="button" id="ai-gemini-key-save-btn" onclick="saveAiGeminiApiKey()" class="slate-btn" style="min-height:40px; padding:0 12px; font-size:11px; font-weight:800; white-space:nowrap; border-color:var(--red-soft-border); color:var(--red-400);">Save Key</button>
+                        <input id="ai-gemini-key-input" type="password" class="field-input field-mono" placeholder="Optional: AIza... Gemini Key" autocomplete="off" style="flex:1; min-height:40px; padding:8px 10px; border-radius:9px; background:var(--bg-elevated); border:1px solid var(--border-subtle); font-size:11.5px;">
+                        <button type="button" id="ai-gemini-key-save-btn" onclick="saveAiGeminiApiKey()" class="slate-btn" style="min-height:40px; padding:0 11px; font-size:11px; font-weight:800; white-space:nowrap; border-color:var(--red-soft-border); color:var(--red-400);">Save Key</button>
+                        <button type="button" id="ai-gemini-key-clear-btn" onclick="clearAiGeminiApiKey()" class="slate-btn" style="min-height:40px; padding:0 10px; font-size:11px; font-weight:700; white-space:nowrap;">Clear</button>
                     </div>
-                    <div style="font-size:10px; color:var(--text-500); margin-top:5px; line-height:1.35;">
-                        Saved locally in <code>localStorage</code> (<code>pip_gemini_api_key</code>) for browser preview, GitHub Pages, and APK.
+                    <div id="ai-gemini-key-feedback" style="font-size:10px; color:var(--text-500); margin-top:5px; line-height:1.35;">
+                        Leave blank to scan via PipTraderAI Cloud Proxy, or save your own valid <code>AIza...</code> Gemini key locally.
                     </div>
                 </details>
 
@@ -1240,8 +1241,8 @@
 
         <!-- VIEW 3: TICKERALL CLOUD MT5 & AUTO SCALPING EA (Default Active View) -->
         <div id="view-auto-ea" class="stack-lg">
-            <!-- CARD A: TICKERALL CLOUD MT5 CONNECTION PANEL -->
-            <div class="card">
+            <!-- CARD A: TICKERALL CLOUD MT5 CONNECTION PANEL (PER-USER LOGIN) -->
+            <div class="card" id="mt5-connection-card">
                 <div class="row-between" style="margin-bottom:12px;">
                     <div class="row-center" style="gap:9px; min-width:0;">
                         <div class="brand-card-icon">
@@ -1249,7 +1250,7 @@
                         </div>
                         <div style="min-width:0;">
                             <div style="font-size:12px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase;">TickerAll Cloud MT5</div>
-                            <div id="card-tickerall-subtitle" style="font-size:10px; color:var(--text-400); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">JustMarkets-Demo • Cloudflare Proxy</div>
+                            <div id="card-tickerall-subtitle" style="font-size:10px; color:var(--text-400); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Sign in with your Demo or Live MT5 account</div>
                         </div>
                     </div>
                     <div class="row-center" style="gap:5px; flex-shrink:0;">
@@ -1258,29 +1259,58 @@
                     </div>
                 </div>
 
-                <div class="stack-md" style="margin-bottom:12px;">
-                    <div class="field-box">
-                        <div class="row-between" style="margin-bottom:4px;">
-                            <span class="field-label" style="margin-bottom:0;">Proxy Endpoint</span>
-                            <span class="pill" style="font-size:9px; padding:2px 7px; background:rgba(34,197,94,0.14); border-color:rgba(34,197,94,0.35); color:#22c55e;">READ-ONLY • WORKER AUTH</span>
+                <!-- PER-USER MT5/MT4 LOGIN FORM (Visible when signed out) -->
+                <div id="mt5-login-form-wrap" class="stack-sm" style="margin-bottom:10px;">
+                    <div class="grid-2" style="gap:8px; margin-bottom:0;">
+                        <div class="field-box">
+                            <label class="field-label" for="mt5-login-platform">Platform</label>
+                            <select id="mt5-login-platform" class="field-select">
+                                <option value="MT5" selected>MT5</option>
+                                <option value="MT4">MT4</option>
+                            </select>
                         </div>
-                        <div class="field-mono" style="font-size:11px; color:var(--text-200); word-break:break-all; line-height:1.4;">https://tickerall-proxy.hommiebrian23.workers.dev</div>
+                        <div class="field-box">
+                            <label class="field-label" for="mt5-login-server">Broker Server</label>
+                            <input type="text" id="mt5-login-server" placeholder="JustMarkets-Demo" autocomplete="off" class="field-input" style="color:var(--text-primary);">
+                        </div>
                     </div>
-
-                    <div class="field-box row-between">
-                        <div style="flex:1; min-width:0;">
-                            <label class="field-label" for="card-tickerall-account-id">TickerAll Account ID</label>
-                            <input type="text" id="card-tickerall-account-id" value="cmxfws57gaq2gtl01nofw8gk3" placeholder="cmxfws57gaq2gtl01nofw8gk3" autocomplete="off" class="field-input field-mono" style="color:var(--text-primary);">
+                    <div class="grid-2" style="gap:8px; margin-bottom:0;">
+                        <div class="field-box">
+                            <label class="field-label" for="mt5-login-id">MT5 Login ID</label>
+                            <input type="text" inputmode="numeric" id="mt5-login-id" placeholder="e.g. 51234567" autocomplete="off" class="field-input field-mono" style="color:var(--text-primary);">
                         </div>
-                        <span data-icon="globe" data-size="16" style="color:var(--red-400); flex-shrink:0;"></span>
+                        <div class="field-box">
+                            <label class="field-label" for="mt5-login-password">MT5 Password</label>
+                            <input type="password" id="mt5-login-password" placeholder="Trading password" autocomplete="off" class="field-input" style="color:var(--text-primary);">
+                        </div>
+                    </div>
+                    <div class="row-between" style="gap:8px; flex-wrap:wrap; margin-top:2px;">
+                        <button type="button" onclick="loginMt5Session()" id="mt5-login-submit-btn" class="luminous-cta" style="flex:1.5; min-height:48px;">
+                            <span data-icon="plug-zap" data-size="15"></span>
+                            <span>Login &amp; Connect MT5</span>
+                        </button>
+                        <button type="button" onclick="loadDemoPresetAccount()" id="mt5-load-demo-btn" class="slate-btn" style="min-height:48px; padding:10px 12px; font-size:11px; white-space:nowrap;">
+                            <span>Load Demo Preset</span>
+                        </button>
+                    </div>
+                    <div style="font-size:10px; color:var(--text-500); line-height:1.4;">
+                        Your password is sent directly to create your session and is <strong style="color:var(--text-300);">never stored</strong> on this device.
                     </div>
                 </div>
 
-                <div class="stack-sm">
+                <!-- CONNECTED SESSION CONTROLS (Visible once signed in) -->
+                <div id="mt5-connected-session-wrap" class="hidden stack-sm">
+                    <div class="field-box row-between" style="padding:9px 11px;">
+                        <div style="min-width:0;">
+                            <div class="field-label" style="margin-bottom:2px;">Active MT5 Session</div>
+                            <div id="mt5-session-summary" class="field-mono" style="font-size:11px; font-weight:700; color:var(--text-primary); word-break:break-all;">--</div>
+                        </div>
+                        <span class="pill" style="font-size:9px; padding:2px 7px; background:rgba(34,197,94,0.14); border-color:rgba(34,197,94,0.35); color:#22c55e; flex-shrink:0;">PRIVATE SESSION</span>
+                    </div>
                     <div class="row-between" style="gap:8px; flex-wrap:wrap;">
                         <button type="button" onclick="toggleMT5Connection()" id="mt5-connect-btn" class="luminous-cta" style="flex:1.4; min-height:48px;">
                             <span data-icon="plug-zap" data-size="15"></span>
-                            <span>Connect / Sync Account</span>
+                            <span>Sync Account</span>
                         </button>
                         <button type="button" onclick="disconnectTickerAll()" id="mt5-disconnect-btn" class="slate-btn" style="min-height:48px; padding:10px 14px; font-size:12px;" aria-label="Disconnect TickerAll Account">
                             <span>Disconnect</span>
@@ -1300,15 +1330,24 @@
 
             <!-- CARD B: AUTOMATED MT5 SCALPING EA ENGINE -->
             <div class="card">
-                <div class="row-between" style="margin-bottom:12px;">
+                <div class="row-between" style="margin-bottom:8px;">
                     <div class="row-center">
                         <span id="ea-status-dot" class="dot dot-slate"></span>
                         <span id="ea-status-text" style="font-size:11px; font-weight:800; letter-spacing:0.05em; color:var(--text-400); text-transform:uppercase;">SCALPING EA STANDBY</span>
                     </div>
                     <div class="row-center" style="gap:6px;">
-                        <span class="field-mono" style="font-size:10px; color:var(--text-400);">Magic: #77910</span>
-                        <span class="pill pill-luminous">M1 / M5</span>
+                        <button type="button" onclick="switchTab('home')" class="pill pill-luminous" style="cursor:pointer; font-size:9.5px; padding:3px 8px;" aria-label="Open Performance Report">Report</button>
+                        <span class="pill pill-luminous">M15/M5/M1</span>
                     </div>
+                </div>
+
+                <!-- Background Execution Badge (Shown while EA is running) -->
+                <div id="ea-bg-badge" class="hidden" style="margin-bottom:10px; padding:7px 10px; border-radius:10px; background:rgba(34,197,94,0.12); border:1px solid rgba(34,197,94,0.38); color:#4ade80; font-size:10.5px; font-weight:700; display:none; align-items:center; justify-content:space-between; gap:8px;">
+                    <span class="row-center" style="gap:6px;">
+                        <span class="dot animate-pulse" style="width:7px; height:7px; background:#22c55e;"></span>
+                        <span>Background Engine Active &mdash; Safe to switch to MT5</span>
+                    </span>
+                    <span class="field-mono" style="font-size:9.5px; opacity:0.9;">5s Worker</span>
                 </div>
 
                 <!-- Live MT5 Account Balance / Equity / Session PnL -->
@@ -1316,10 +1355,10 @@
                     <div>
                         <div style="font-size:10px; color:var(--text-400); display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
                             <span>MT5 Account Equity</span>
-                            <span id="ea-broker-tag" style="font-size:9.5px; color:var(--red-400); font-weight:600;">(Ready to Sync)</span>
+                            <span id="ea-broker-tag" style="font-size:9.5px; color:var(--red-400); font-weight:600;">(Sign in above)</span>
                         </div>
                         <div style="display:flex; align-items:baseline; gap:8px; margin-top:3px;">
-                            <span id="ea-balance" class="equity-amount">$10,000.00</span>
+                            <span id="ea-balance" class="equity-amount">$0.00</span>
                             <span id="ea-pnl" class="pnl-pos">+$0.00</span>
                         </div>
                     </div>
@@ -1330,7 +1369,7 @@
                 </div>
 
                 <!-- EA Risk & Execution Parameters -->
-                <div class="grid-3" style="margin-bottom:12px;">
+                <div class="grid-3" style="margin-bottom:8px;">
                     <div class="field-box">
                         <label class="field-label" for="ea-pair">Symbol</label>
                         <select id="ea-pair" class="field-select">
@@ -1341,15 +1380,24 @@
                         </select>
                     </div>
                     <div class="field-box">
-                        <label class="field-label" for="ea-lot">Auto Lot</label>
-                        <input type="number" id="ea-lot" value="0.50" step="0.05" min="0.01" class="field-input field-mono">
+                        <label class="field-label" for="ea-lot">Lot Size</label>
+                        <input type="number" id="ea-lot" value="0.01" step="0.01" min="0.01" class="field-input field-mono">
                     </div>
                     <div class="field-box">
-                        <label class="field-label">TP / SL Pips</label>
-                        <div style="font-size:12px; font-weight:800; color:var(--red-400); padding-top:2px;">
-                            12 / 6 <span style="font-size:9px; color:var(--text-500);">ECN</span>
+                        <label class="field-label">ATR SL / TP</label>
+                        <div style="font-size:11.5px; font-weight:800; color:var(--red-400); padding-top:2px;">
+                            1:1.8 <span style="font-size:9px; color:var(--text-500);">R:R</span>
                         </div>
                     </div>
+                </div>
+
+                <!-- Auto Risk Lot (1.5%) Toggle Row -->
+                <div class="row-between" style="gap:8px; margin-bottom:12px; padding:7px 10px; border-radius:10px; background:var(--bg-field); border:1px solid var(--border-subtle); flex-wrap:wrap;">
+                    <label style="display:inline-flex; align-items:center; gap:7px; font-size:11px; font-weight:700; color:var(--text-200); cursor:pointer;">
+                        <input type="checkbox" id="ea-auto-risk-toggle" checked style="accent-color:var(--red-500); width:16px; height:16px;">
+                        <span>Auto Risk Lot (1.5%)</span>
+                    </label>
+                    <span id="ea-risk-preview" class="field-mono" style="font-size:10px; color:var(--text-400);">Dynamic 1.5% equity cap &bull; Min 0.01</span>
                 </div>
 
                 <!-- Manual Override Triggers -->
@@ -1412,12 +1460,15 @@
             </div>
         </div>
 
-        <!-- VIEW 4: OTHER TABS (Home, Plan) -->
+        <!-- VIEW 4A: HOME TAB — PER-ACCOUNT PERFORMANCE & TRADE REPORT -->
+        <div id="view-home-report" class="hidden stack-lg"></div>
+
+        <!-- VIEW 4B: ELITE TAB -->
         <div id="view-other-tab" class="hidden card" style="text-align:center; padding:24px;">
             <div style="width:56px; height:56px; border-radius:16px; background:var(--red-soft-bg); border:1px solid var(--red-soft-border); box-shadow:0 0 18px var(--red-glow-soft); display:flex; align-items:center; justify-content:center; margin:0 auto 14px auto; color:var(--red-400);">
-                <span id="other-tab-icon" data-icon="home" data-size="26"></span>
+                <span id="other-tab-icon" data-icon="shield-check" data-size="26"></span>
             </div>
-            <h2 id="other-tab-title" style="font-size:19px; font-weight:700; margin:0 0 8px 0;">Dashboard Overview</h2>
+            <h2 id="other-tab-title" style="font-size:19px; font-weight:700; margin:0 0 8px 0;">PipTraderAI Elite Active</h2>
             <p id="other-tab-desc" style="font-size:13px; line-height:1.55; color:var(--text-400); margin:0 0 20px 0;">
                 All Pro &amp; Elite features are unlocked. Connect any MT5 broker for automated high-frequency scalping.
             </p>
@@ -1648,17 +1699,38 @@
             else entry.reject(new Error(text || 'AI request failed'));
         };
 
+        function isValidGeminiApiKey(key) {
+            const trimmed = String(key || '').trim();
+            return trimmed.startsWith('AIza') && trimmed.length >= 35;
+        }
+
+        function setGeminiKeyFeedback(msg, isError) {
+            const fb = document.getElementById('ai-gemini-key-feedback');
+            if (!fb) return;
+            fb.textContent = msg;
+            fb.style.color = isError ? '#ff5470' : 'var(--text-500)';
+        }
+
         function resolveGeminiApiKey() {
-            // 1) localStorage.getItem("pip_gemini_api_key")
+            // 1) localStorage.getItem("pip_gemini_api_key") — auto-clear invalid keys (e.g. cf_api_...)
             try {
                 const stored = localStorage.getItem('pip_gemini_api_key');
-                if (stored && String(stored).trim()) return String(stored).trim();
+                if (stored && String(stored).trim()) {
+                    const trimmed = String(stored).trim();
+                    if (isValidGeminiApiKey(trimmed)) {
+                        return trimmed;
+                    }
+                    // Invalid key stored (such as cf_api_...) -> clear automatically
+                    localStorage.removeItem('pip_gemini_api_key');
+                    window.__PIP_INVALID_GEMINI_KEY_CLEARED = true;
+                }
             } catch (_) {}
 
             // 2) import.meta.env.VITE_GEMINI_API_KEY (captured via module bootstrap)
             try {
-                if (typeof window !== 'undefined' && window.__PIP_VITE_GEMINI_API_KEY && String(window.__PIP_VITE_GEMINI_API_KEY).trim()) {
-                    return String(window.__PIP_VITE_GEMINI_API_KEY).trim();
+                if (typeof window !== 'undefined' && window.__PIP_VITE_GEMINI_API_KEY) {
+                    const vk = String(window.__PIP_VITE_GEMINI_API_KEY).trim();
+                    if (isValidGeminiApiKey(vk)) return vk;
                 }
             } catch (_) {}
 
@@ -1667,7 +1739,7 @@
                 const envKey = (typeof process !== 'undefined' && process && process.env)
                     ? (process.env.API_KEY || process.env.GEMINI_API_KEY || '')
                     : '';
-                if (envKey && String(envKey).trim()) return String(envKey).trim();
+                if (envKey && isValidGeminiApiKey(envKey)) return String(envKey).trim();
             } catch (_) {}
 
             return '';
@@ -1677,31 +1749,49 @@
             const badge = document.getElementById('ai-gemini-key-badge');
             const input = document.getElementById('ai-gemini-key-input');
             let savedLocal = '';
+            let clearedInvalid = false;
             try {
-                savedLocal = String(localStorage.getItem('pip_gemini_api_key') || '').trim();
+                const rawStored = String(localStorage.getItem('pip_gemini_api_key') || '').trim();
+                if (rawStored) {
+                    if (isValidGeminiApiKey(rawStored)) {
+                        savedLocal = rawStored;
+                    } else {
+                        localStorage.removeItem('pip_gemini_api_key');
+                        clearedInvalid = true;
+                    }
+                }
             } catch (_) {}
+            if (window.__PIP_INVALID_GEMINI_KEY_CLEARED) {
+                clearedInvalid = true;
+                window.__PIP_INVALID_GEMINI_KEY_CLEARED = false;
+            }
+
             const activeKey = resolveGeminiApiKey();
 
-            if (input && savedLocal && !input.value) {
-                input.value = savedLocal;
+            if (input) {
+                if (savedLocal && !input.value) input.value = savedLocal;
+                if (clearedInvalid) input.value = '';
+            }
+            if (clearedInvalid) {
+                setGeminiKeyFeedback('Enter valid AIza... Gemini Key (invalid stored key was cleared automatically).', true);
             }
             if (!badge) return;
             if (savedLocal) {
-                badge.textContent = 'Key Saved';
+                badge.textContent = 'AIza Key Saved';
                 badge.style.background = 'rgba(34,197,94,0.16)';
                 badge.style.color = '#22c55e';
             } else if (activeKey) {
                 badge.textContent = 'Env Key Active';
                 badge.style.background = 'rgba(34,197,94,0.16)';
                 badge.style.color = '#22c55e';
-            } else if (window.AndroidAiBridge) {
-                badge.textContent = 'Native AI Ready';
+            } else if (clearedInvalid) {
+                badge.textContent = 'Enter valid AIza...';
+                badge.style.background = 'rgba(255,23,68,0.16)';
+                badge.style.color = '#ff5470';
+            } else {
+                badge.textContent = 'Cloud Proxy Ready';
                 badge.style.background = 'rgba(34,197,94,0.16)';
                 badge.style.color = '#22c55e';
-            } else {
-                badge.textContent = 'Key Needed';
-                badge.style.background = 'rgba(245,158,11,0.16)';
-                badge.style.color = '#fbbf24';
             }
         }
 
@@ -1709,28 +1799,41 @@
             const input = document.getElementById('ai-gemini-key-input');
             const panel = document.getElementById('ai-gemini-key-panel');
             const trimmed = input ? String(input.value || '').trim() : '';
+            if (!trimmed) {
+                clearAiGeminiApiKey();
+                return;
+            }
+            if (!isValidGeminiApiKey(trimmed)) {
+                setGeminiKeyFeedback('Enter valid AIza... Gemini Key (must start with "AIza" and be at least 35 characters).', true);
+                showToast('Enter valid AIza... Gemini Key');
+                return;
+            }
             try {
-                if (trimmed) {
-                    localStorage.setItem('pip_gemini_api_key', trimmed);
-                } else {
-                    localStorage.removeItem('pip_gemini_api_key');
-                }
+                localStorage.setItem('pip_gemini_api_key', trimmed);
             } catch (_) {}
             if (input) input.value = trimmed;
+            setGeminiKeyFeedback('Valid AIza... Gemini API key saved locally in localStorage.', false);
             refreshGeminiKeyBadge();
-            if (trimmed) {
-                if (panel) panel.open = false;
-                showToast('Gemini API Key saved');
-            } else {
-                showToast('Saved Gemini API Key cleared');
-            }
+            if (panel) panel.open = false;
+            showToast('Gemini API Key saved');
+        }
+
+        function clearAiGeminiApiKey() {
+            const input = document.getElementById('ai-gemini-key-input');
+            try {
+                localStorage.removeItem('pip_gemini_api_key');
+            } catch (_) {}
+            if (input) input.value = '';
+            setGeminiKeyFeedback('Saved key cleared. Scanner will use PipTraderAI Cloud Proxy (/gemini) automatically.', false);
+            refreshGeminiKeyBadge();
+            showToast('Gemini API Key cleared');
         }
 
         let cachedGenAiSdkPromise = null;
         async function loadWebGenAiClient() {
             const apiKey = resolveGeminiApiKey();
-            if (!apiKey) {
-                const err = new Error('MISSING_WEB_GEMINI_KEY');
+            if (!isValidGeminiApiKey(apiKey)) {
+                const err = new Error('Enter valid AIza... Gemini Key');
                 err.code = 'MISSING_WEB_GEMINI_KEY';
                 throw err;
             }
@@ -1758,21 +1861,70 @@
             );
         }
 
+        function extractTextFromGeminiPayload(rawBody) {
+            if (!rawBody) return '';
+            if (typeof rawBody === 'string') {
+                const trimmed = rawBody.trim();
+                try {
+                    const parsed = JSON.parse(trimmed);
+                    const extracted = extractTextFromGeminiPayload(parsed);
+                    if (extracted) return extracted;
+                } catch (_) {}
+                return trimmed;
+            }
+            if (typeof rawBody === 'object') {
+                if (typeof rawBody.text === 'string' && rawBody.text.trim()) return rawBody.text.trim();
+                if (typeof rawBody.output === 'string' && rawBody.output.trim()) return rawBody.output.trim();
+                if (typeof rawBody.reply === 'string' && rawBody.reply.trim()) return rawBody.reply.trim();
+                if (rawBody.marketBias || rawBody.direction || rawBody.entryPrice) {
+                    return JSON.stringify(rawBody);
+                }
+                const candText = rawBody.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (typeof candText === 'string' && candText.trim()) return candText.trim();
+                if (rawBody.data) return extractTextFromGeminiPayload(rawBody.data);
+            }
+            return '';
+        }
+
+        async function callCloudflareGeminiProxy(payload) {
+            const proxyUrl = (window.PipTraderConfig && typeof window.PipTraderConfig.getGeminiProxyUrl === 'function')
+                ? window.PipTraderConfig.getGeminiProxyUrl()
+                : 'https://tickerall-proxy.hommiebrian23.workers.dev/gemini';
+            const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+            let res;
+            if (window.PipTraderBrokerAdapter && typeof window.PipTraderBrokerAdapter.httpRequest === 'function') {
+                res = await window.PipTraderBrokerAdapter.httpRequest('POST', proxyUrl, headers, payload);
+            } else {
+                const fRes = await fetch(proxyUrl, { method: 'POST', headers, body: JSON.stringify(payload) });
+                const txt = await fRes.text();
+                res = { ok: fRes.ok, status: fRes.status, text: txt };
+            }
+            if (!res || !res.ok) {
+                throw new Error('Gemini proxy failed (HTTP ' + ((res && res.status) || 0) + '): ' + String((res && res.text) || '').slice(0, 180));
+            }
+            const extracted = extractTextFromGeminiPayload(res.text);
+            if (!extracted) {
+                throw new Error('Gemini proxy returned an empty response.');
+            }
+            return extracted;
+        }
+
         async function analyzeInstitutionalChart(pair, tf, imageBase64, imageMimeType) {
             const resolvedKey = resolveGeminiApiKey();
-            if (resolvedKey) {
-                const ai = await loadWebGenAiClient();
-                const promptText = buildInstitutionalChartPrompt(pair, tf, Boolean(imageBase64));
-                const parts = [{ text: promptText }];
-                if (imageBase64) {
-                    parts.push({
-                        inlineData: {
-                            mimeType: imageMimeType || 'image/png',
-                            data: imageBase64
-                        }
-                    });
-                }
+            const promptText = buildInstitutionalChartPrompt(pair, tf, Boolean(imageBase64));
+            const parts = [{ text: promptText }];
+            if (imageBase64) {
+                parts.push({
+                    inlineData: {
+                        mimeType: imageMimeType || 'image/png',
+                        data: imageBase64
+                    }
+                });
+            }
 
+            // 1) User's own validated AIza... Gemini Key (Direct @google/genai SDK)
+            if (isValidGeminiApiKey(resolvedKey)) {
+                const ai = await loadWebGenAiClient();
                 const response = await ai.models.generateContent({
                     model: 'gemini-2.5-flash',
                     contents: [{ role: 'user', parts }],
@@ -1780,7 +1932,6 @@
                         responseMimeType: 'application/json'
                     }
                 });
-
                 const text = typeof response?.text === 'function'
                     ? response.text()
                     : (response?.text || response?.candidates?.[0]?.content?.parts?.[0]?.text || '');
@@ -1790,33 +1941,40 @@
                 return String(text);
             }
 
-            if (window.AndroidAiBridge && typeof window.AndroidAiBridge.requestChartAnalysis === 'function') {
-                return await new Promise((resolve, reject) => {
-                    const id = 'req_' + (++aiRequestSeq);
-                    pendingAiRequests[id] = { resolve, reject };
-                    window.AndroidAiBridge.requestChartAnalysis(id, pair, tf, imageBase64 || '');
+            // 2) Zero-config Cloudflare Worker Proxy (/gemini) so APK/Web users need no personal key
+            try {
+                return await callCloudflareGeminiProxy({
+                    model: 'gemini-2.5-flash',
+                    pair: pair,
+                    timeframe: tf,
+                    prompt: promptText,
+                    imageBase64: imageBase64 || null,
+                    mimeType: imageMimeType || 'image/png',
+                    contents: [{ role: 'user', parts }],
+                    generationConfig: { responseMimeType: 'application/json' }
                 });
+            } catch (proxyErr) {
+                // 3) Native Android Firebase AI Logic fallback inside APK
+                if (window.AndroidAiBridge && typeof window.AndroidAiBridge.requestChartAnalysis === 'function') {
+                    return await new Promise((resolve, reject) => {
+                        const id = 'req_' + (++aiRequestSeq);
+                        pendingAiRequests[id] = { resolve, reject };
+                        window.AndroidAiBridge.requestChartAnalysis(id, pair, tf, imageBase64 || '');
+                    });
+                }
+                throw proxyErr;
             }
-
-            const err = new Error('MISSING_WEB_GEMINI_KEY');
-            err.code = 'MISSING_WEB_GEMINI_KEY';
-            throw err;
         }
 
         async function sendCopilotPrompt(message) {
             const resolvedKey = resolveGeminiApiKey();
-            if (resolvedKey) {
+            const copilotPrompt = 'You are PipTraderAI Copilot, an expert institutional forex, MetaTrader 5 (MT5) scalping EA, and crypto trading assistant. Give concise, helpful answers.\n\nUser: ' + message;
+
+            if (isValidGeminiApiKey(resolvedKey)) {
                 const ai = await loadWebGenAiClient();
                 const response = await ai.models.generateContent({
                     model: 'gemini-2.5-flash',
-                    contents: [
-                        {
-                            role: 'user',
-                            parts: [{
-                                text: 'You are PipTraderAI Copilot, an expert institutional forex, MetaTrader 5 (MT5) scalping EA, and crypto trading assistant. Give concise, helpful answers.\n\nUser: ' + message
-                            }]
-                        }
-                    ]
+                    contents: [{ role: 'user', parts: [{ text: copilotPrompt }] }]
                 });
                 const text = typeof response?.text === 'function'
                     ? response.text()
@@ -1827,17 +1985,22 @@
                 return String(text);
             }
 
-            if (window.AndroidAiBridge && typeof window.AndroidAiBridge.requestCopilotChat === 'function') {
-                return await new Promise((resolve, reject) => {
-                    const id = 'req_' + (++aiRequestSeq);
-                    pendingAiRequests[id] = { resolve, reject };
-                    window.AndroidAiBridge.requestCopilotChat(id, message);
+            try {
+                return await callCloudflareGeminiProxy({
+                    model: 'gemini-2.5-flash',
+                    prompt: copilotPrompt,
+                    contents: [{ role: 'user', parts: [{ text: copilotPrompt }] }]
                 });
+            } catch (proxyErr) {
+                if (window.AndroidAiBridge && typeof window.AndroidAiBridge.requestCopilotChat === 'function') {
+                    return await new Promise((resolve, reject) => {
+                        const id = 'req_' + (++aiRequestSeq);
+                        pendingAiRequests[id] = { resolve, reject };
+                        window.AndroidAiBridge.requestCopilotChat(id, message);
+                    });
+                }
+                throw proxyErr;
             }
-
-            const err = new Error('MISSING_WEB_GEMINI_KEY');
-            err.code = 'MISSING_WEB_GEMINI_KEY';
-            throw err;
         }
 
         function escapeHtml(str) {
@@ -1892,6 +2055,7 @@
             const lockedView = document.getElementById('view-ai-locked');
             const unlockedView = document.getElementById('view-ai-unlocked');
             const autoEaView = document.getElementById('view-auto-ea');
+            const homeReportView = document.getElementById('view-home-report');
             const otherView = document.getElementById('view-other-tab');
 
             document.querySelectorAll('.nav-btn').forEach(btn => {
@@ -1911,26 +2075,28 @@
             lockedView.classList.add('hidden');
             unlockedView.classList.add('hidden');
             autoEaView.classList.add('hidden');
+            if (homeReportView) homeReportView.classList.add('hidden');
             otherView.classList.add('hidden');
 
             if (tab === 'ai') {
                 unlockedView.classList.remove('hidden');
             } else if (tab === 'auto') {
                 autoEaView.classList.remove('hidden');
+            } else if (tab === 'home') {
+                if (homeReportView) {
+                    homeReportView.classList.remove('hidden');
+                    if (window.PipTraderPerformanceReport && typeof window.PipTraderPerformanceReport.refresh === 'function') {
+                        window.PipTraderPerformanceReport.refresh();
+                    }
+                }
             } else {
                 otherView.classList.remove('hidden');
                 const titleEl = document.getElementById('other-tab-title');
                 const descEl = document.getElementById('other-tab-desc');
                 const iconEl = document.getElementById('other-tab-icon');
-                if (tab === 'home') {
-                    titleEl.textContent = 'Market Pulse & Session Liquidity';
-                    descEl.textContent = 'London & New York Overlap Active. Universal MT5 Bridge supports all ECN, Standard, Prop Firm, and Synthetic brokers.';
-                    iconEl.setAttribute('data-icon', 'home');
-                } else {
-                    titleEl.textContent = 'PipTraderAI Elite Active';
-                    descEl.textContent = 'Full lifetime access active: Unlimited MT5 broker connections, automated HFT scalping EA, and Gemini chart scans.';
-                    iconEl.setAttribute('data-icon', 'shield-check');
-                }
+                titleEl.textContent = 'PipTraderAI Elite Active';
+                descEl.textContent = 'Full lifetime access active: Per-user MT5 Demo/Live sessions, M15/M5/M1 ATR scalping engine, and Gemini institutional chart scans.';
+                iconEl.setAttribute('data-icon', 'shield-check');
                 renderIcons();
             }
         }
@@ -2358,13 +2524,15 @@
             const biasColor = setup.marketBias.indexOf('BULL') !== -1
                 ? 'var(--buy-accent)'
                 : (setup.marketBias.indexOf('BEAR') !== -1 ? 'var(--red-400)' : '#fbbf24');
-            const lotEl = document.getElementById('ea-lot');
-            const activeLot = (lotEl && parseFloat(lotEl.value) > 0) ? parseFloat(lotEl.value) : 0.01;
             const brokerAdapter = window.PipTraderBrokerAdapter;
             const resolvedInfo = (brokerAdapter && typeof brokerAdapter.resolveSymbol === 'function')
                 ? brokerAdapter.resolveSymbol(setup.symbol || setup.displayPair)
                 : null;
             const targetSymbol = (resolvedInfo && resolvedInfo.code) ? resolvedInfo.code : setup.symbol;
+            const slDist = (setup.entryPrice > 0 && setup.stopLoss > 0) ? Math.abs(setup.entryPrice - setup.stopLoss) : 0;
+            const activeLot = (typeof window.calculateRiskAdjustedLot === 'function')
+                ? window.calculateRiskAdjustedLot(targetSymbol, setup.entryPrice, setup.stopLoss, slDist)
+                : Math.max(0.01, parseFloat((document.getElementById('ea-lot') || {}).value) || 0.01);
 
             resultBox.innerHTML = `
                 <div style="display:flex; flex-direction:column; gap:10px;">
@@ -2396,12 +2564,12 @@
                     </div>
 
                     <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:10px; padding:10px;">
-                        <div style="font-size:10px; font-weight:800; color:var(--red-400); text-transform:uppercase; letter-spacing:0.06em; margin-bottom:4px;">Reasoning (Liquidity / Order Block / FVG)</div>
+                        <div style="font-size:10px; font-weight:800; color:var(--red-400); text-transform:uppercase; letter-spacing:0.06em; margin-bottom:4px;">Liquidity / FVG / Order Block Setup</div>
                         <div style="font-size:12px; color:var(--text-200); line-height:1.5;">${escapeHtml(setup.reasoning)}</div>
                     </div>
 
                     <button id="ai-execute-mt5-btn" type="button" class="${isBuy ? 'btn-buy' : 'luminous-cta'}" style="width:100%; min-height:48px; font-weight:900; border-radius:12px;">
-                        1-Click Execute on MT5 (${escapeHtml(setup.direction)} ${escapeHtml(targetSymbol)} • ${activeLot} Lot)
+                        1-Click Execute on MT5 (${escapeHtml(setup.direction)} ${escapeHtml(targetSymbol)} &bull; ${activeLot.toFixed(2)} Lot)
                     </button>
                     <div id="ai-execute-status" style="font-size:11px; color:var(--text-400); display:none;"></div>
                 </div>
@@ -2415,14 +2583,15 @@
                         showToast('TickerAll MT5 order engine unavailable');
                         return;
                     }
-                    const currentLotEl = document.getElementById('ea-lot');
-                    const lotToSend = (currentLotEl && parseFloat(currentLotEl.value) > 0) ? parseFloat(currentLotEl.value) : 0.01;
+                    const lotToSend = (typeof window.calculateRiskAdjustedLot === 'function')
+                        ? window.calculateRiskAdjustedLot(targetSymbol, setup.entryPrice, setup.stopLoss, slDist)
+                        : activeLot;
                     execBtn.disabled = true;
-                    execBtn.textContent = 'Executing ' + setup.direction + ' ' + targetSymbol + ' on MT5...';
+                    execBtn.textContent = 'Executing ' + setup.direction + ' ' + targetSymbol + ' (' + lotToSend.toFixed(2) + ' Lot) on MT5...';
                     if (execStatus) {
                         execStatus.style.display = 'block';
                         execStatus.style.color = '#fbbf24';
-                        execStatus.textContent = 'Resolving broker symbol & sending market order via TickerAll Cloud MT5...';
+                        execStatus.textContent = 'Resolving broker symbol & sending risk-adjusted market order via TickerAll Cloud MT5...';
                     }
                     try {
                         const fill = await window.executeAiSetupOnMt5({
@@ -2444,7 +2613,7 @@
                             execStatus.style.color = '#ff5470';
                             execStatus.textContent = (err && err.message) || 'MT5 order execution failed.';
                         }
-                        execBtn.textContent = '1-Click Execute on MT5 (' + setup.direction + ' ' + targetSymbol + ' • ' + lotToSend + ' Lot)';
+                        execBtn.textContent = '1-Click Execute on MT5 (' + setup.direction + ' ' + targetSymbol + ' • ' + lotToSend.toFixed(2) + ' Lot)';
                     } finally {
                         execBtn.disabled = false;
                     }
@@ -2558,6 +2727,7 @@
     <script src="./brokerAdapter.js"></script>
     <script src="./apiVaultManager.js"></script>
     <script src="./backtestEngine.js"></script>
+    <script src="./performanceReport.js"></script>
     <script src="./landingPage.js"></script>
     <script src="./updateBanner.js"></script>
 </body>

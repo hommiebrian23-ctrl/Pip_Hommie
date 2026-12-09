@@ -254,6 +254,118 @@
         return out;
     }
 
+    function computeAtrSeries(candles, period) {
+        var list = Array.isArray(candles) ? candles : [];
+        var n = list.length;
+        var out = new Array(n);
+        if (!n) return out;
+        var p = Math.max(2, Number(period || 14));
+        var tr = new Array(n);
+        for (var i = 0; i < n; i++) {
+            var c = list[i];
+            var hl = Math.max(0, c.high - c.low);
+            if (i === 0) {
+                tr[i] = hl;
+            } else {
+                var prevClose = list[i - 1].close;
+                tr[i] = Math.max(hl, Math.abs(c.high - prevClose), Math.abs(c.low - prevClose));
+            }
+        }
+        var sum = 0;
+        for (var j = 0; j < n; j++) {
+            if (j < p) {
+                sum += tr[j];
+                out[j] = sum / (j + 1);
+            } else if (j === p) {
+                var prevAvg = out[p - 1];
+                out[j] = ((prevAvg * (p - 1)) + tr[j]) / p;
+            } else {
+                out[j] = ((out[j - 1] * (p - 1)) + tr[j]) / p;
+            }
+        }
+        return out;
+    }
+
+    // Dynamic Account-Aware Lot Sizing:
+    // Computes lot size from live balance/equity and SL distance so each trade risks at most
+    // riskPct (default 1.5% = 0.015) of equity, floored to broker minLot (0.01).
+    // Example: £200 balance + $3.00 Gold SL -> 1.5% = £3.00 max risk; 0.01 lot Gold @ $3.00 = $3.00 (~£2.34) -> 0.01 lot.
+    function calculateRiskAdjustedLot(params) {
+        var opts = params || {};
+        var symbol = String(opts.symbol || 'XAUUSD').trim().toUpperCase();
+        var balance = Number(opts.balance || 0);
+        var equity = Number(opts.equity || 0);
+        var accountBase = (isFinite(equity) && equity > 0)
+            ? equity
+            : ((isFinite(balance) && balance > 0) ? balance : 0);
+        var slDistance = Math.abs(Number(opts.slDistance || 0));
+        var quotePrice = Number(opts.quotePrice || 0);
+        var currency = String(opts.currency || 'USD').trim().toUpperCase() || 'USD';
+        var riskPct = Number(opts.riskPct);
+        if (!isFinite(riskPct) || riskPct <= 0 || riskPct > 0.25) riskPct = 0.015;
+        var minLot = Math.max(0.01, Number(opts.minLot || 0.01));
+        var lotStep = Math.max(0.01, Number(opts.lotStep || 0.01));
+        var maxLotCap = Number(opts.maxLot || 50);
+
+        if (accountBase <= 0 || !isFinite(slDistance) || slDistance <= 0) {
+            return {
+                lot: minLot,
+                riskAmount: accountBase > 0 ? Number((accountBase * riskPct).toFixed(2)) : 0,
+                estimatedLossAtSl: 0,
+                riskPct: riskPct,
+                currency: currency
+            };
+        }
+
+        // USD value per 1.0 price unit move on 1.00 standard lot
+        var usdPerPriceUnitPerLot = 100000;
+        if (isGoldSymbol(symbol)) {
+            usdPerPriceUnitPerLot = 100; // 100 oz per 1.0 lot -> $1 move = $100
+        } else if (symbol.indexOf('XAG') !== -1 || symbol.indexOf('SILVER') !== -1) {
+            usdPerPriceUnitPerLot = 5000;
+        } else if (symbol.indexOf('BTC') !== -1 || symbol.indexOf('ETH') !== -1) {
+            usdPerPriceUnitPerLot = 1;
+        } else if (symbol.indexOf('US30') !== -1 || symbol.indexOf('NAS') !== -1 || symbol.indexOf('US100') !== -1 || symbol.indexOf('SPX') !== -1 || symbol.indexOf('USTEC') !== -1) {
+            usdPerPriceUnitPerLot = 1;
+        } else if (symbol.indexOf('JPY') !== -1) {
+            var jpyRate = (isFinite(quotePrice) && quotePrice > 20) ? quotePrice : 150;
+            usdPerPriceUnitPerLot = 100000 / jpyRate;
+        } else {
+            usdPerPriceUnitPerLot = 100000;
+        }
+
+        // Approximate USD -> account currency conversion factor
+        var usdToAccountFx = {
+            USD: 1.0,
+            GBP: 0.78,
+            EUR: 0.92,
+            CHF: 0.88,
+            AUD: 1.52,
+            CAD: 1.38,
+            NZD: 1.66,
+            JPY: 150.0,
+            ZAR: 18.2,
+            KES: 129.0
+        };
+        var fx = usdToAccountFx[currency] || 1.0;
+        var lossPerOneLotInAcctCurr = slDistance * usdPerPriceUnitPerLot * fx;
+        var maxRiskInAcctCurr = accountBase * riskPct;
+
+        var rawLot = lossPerOneLotInAcctCurr > 0 ? (maxRiskInAcctCurr / lossPerOneLotInAcctCurr) : minLot;
+        // Floor down to lotStep so we NEVER exceed the 1.5% risk budget (except clamping at broker minLot)
+        var stepped = Math.floor((rawLot + 1e-9) / lotStep) * lotStep;
+        var finalLot = Math.max(minLot, Math.min(maxLotCap, Number(stepped.toFixed(2))));
+        var estLoss = Number((finalLot * lossPerOneLotInAcctCurr).toFixed(2));
+
+        return {
+            lot: finalLot,
+            riskAmount: Number(maxRiskInAcctCurr.toFixed(2)),
+            estimatedLossAtSl: estLoss,
+            riskPct: riskPct,
+            currency: currency
+        };
+    }
+
     function evaluateRobotSignalFromCandles(candles) {
         if (!Array.isArray(candles) || candles.length < 24) {
             return {
@@ -310,143 +422,172 @@
         };
     }
 
-    // Multi-Timeframe Scalping Engine:
-    // - Higher-timeframe bias: M5 EMA(20) vs EMA(50)
-    // - Entry trigger: Latest closed M1 candle pullback/rejection wick or engulfing close across M1 EMA(9)
-    function evaluateMultiTimeframeScalpSignal(m1Candles, m5Candles) {
+    // Rebuilt Dual-Direction Multi-Timeframe Trend + Pullback Scalping Engine (M15 + M5 + M1):
+    // - M15 & M5 Higher-Timeframe Trend Alignment: EMA(20) vs EMA(50)
+    // - Chop / Flat Market Filter: |EMA20 - EMA50| must be >= 0.5 * ATR(14) on BOTH M15 and M5
+    // - BUY: M15 & M5 both bullish AND M1 RSI(14) pulled back into 35-48 before closing bullish (close > open) above M1 EMA(9)
+    // - SELL: M15 & M5 both bearish AND M1 RSI(14) rallied into 52-65 before closing bearish (close < open) below M1 EMA(9)
+    // - ATR-based SL/TP: SL = Math.max(2.5 * M1_ATR(14), 25 * pipSize) (>= $2.50 on XAUUSD), TP = 1.8 * SL (1:1.8 R:R)
+    function evaluateMultiTimeframeScalpSignal(m1Candles, m5Candles, m15Candles, symbolCode) {
         var m1List = Array.isArray(m1Candles) ? m1Candles : [];
         var m5List = Array.isArray(m5Candles) ? m5Candles : [];
+        var m15List = Array.isArray(m15Candles) ? m15Candles : [];
+        var sym = String(symbolCode || 'XAUUSD');
+        var meta = inferDecimalsAndPip(sym, m1List.length ? m1List[m1List.length - 1].close : 0);
+        var pipSize = meta.pipSize;
 
+        function makeWait(reason, extra) {
+            return Object.assign({
+                signal: 'WAIT',
+                m15Bias: 'NEUTRAL',
+                m5Bias: 'NEUTRAL',
+                triggerType: 'NONE',
+                chopFiltered: false,
+                reason: reason,
+                m15Ema20: null,
+                m15Ema50: null,
+                m15Atr: null,
+                m5Ema20: null,
+                m5Ema50: null,
+                m5Atr: null,
+                m1Ema9: null,
+                m1Rsi: null,
+                m1Atr: null,
+                slDistance: Number((25 * pipSize).toFixed(meta.decimals)),
+                tpDistance: Number((45 * pipSize).toFixed(meta.decimals)),
+                lastM1Close: m1List.length ? m1List[m1List.length - 1].close : null,
+                lastM1Time: m1List.length ? m1List[m1List.length - 1].time : 0
+            }, extra || {});
+        }
+
+        if (m15List.length < 22) {
+            return makeWait('Waiting for M15 candles (received ' + m15List.length + ', need >= 22)');
+        }
         if (m5List.length < 22) {
-            return {
-                signal: 'WAIT',
-                m5Bias: 'NEUTRAL',
-                triggerType: 'NONE',
-                reason: 'Waiting for M5 candles (received ' + m5List.length + ', need >= 22)',
-                m5Ema20: null,
-                m5Ema50: null,
-                m1Ema9: null,
-                lastM1Close: m1List.length ? m1List[m1List.length - 1].close : null,
-                lastM1Time: m1List.length ? m1List[m1List.length - 1].time : 0
-            };
+            return makeWait('Waiting for M5 candles (received ' + m5List.length + ', need >= 22)');
         }
-        if (m1List.length < 12) {
-            return {
-                signal: 'WAIT',
-                m5Bias: 'NEUTRAL',
-                triggerType: 'NONE',
-                reason: 'Waiting for M1 candles (received ' + m1List.length + ', need >= 12)',
-                m5Ema20: null,
-                m5Ema50: null,
-                m1Ema9: null,
-                lastM1Close: m1List.length ? m1List[m1List.length - 1].close : null,
-                lastM1Time: m1List.length ? m1List[m1List.length - 1].time : 0
-            };
+        if (m1List.length < 18) {
+            return makeWait('Waiting for M1 candles (received ' + m1List.length + ', need >= 18)');
         }
 
+        // M15 Trend & ATR(14)
+        var m15Closes = m15List.map(function (c) { return c.close; });
+        var m15Ema20Series = computeEmaSeries(m15Closes, 20);
+        var m15Ema50Series = computeEmaSeries(m15Closes, 50);
+        var m15AtrSeries = computeAtrSeries(m15List, 14);
+        var m15Idx = m15List.length >= 2 ? m15List.length - 2 : m15List.length - 1;
+        var m15Ema20 = m15Ema20Series[m15Idx];
+        var m15Ema50 = m15Ema50Series[m15Idx];
+        var m15Atr = m15AtrSeries[m15Idx] || 0;
+        var m15Spread = Math.abs(m15Ema20 - m15Ema50);
+        var m15Chop = m15Atr > 0 && m15Spread < 0.5 * m15Atr;
+        var m15Bias = m15Chop ? 'CHOP' : (m15Ema20 > m15Ema50 ? 'BULLISH' : (m15Ema20 < m15Ema50 ? 'BEARISH' : 'NEUTRAL'));
+
+        // M5 Trend & ATR(14)
         var m5Closes = m5List.map(function (c) { return c.close; });
         var m5Ema20Series = computeEmaSeries(m5Closes, 20);
         var m5Ema50Series = computeEmaSeries(m5Closes, 50);
+        var m5AtrSeries = computeAtrSeries(m5List, 14);
         var m5Idx = m5List.length >= 2 ? m5List.length - 2 : m5List.length - 1;
         var m5Ema20 = m5Ema20Series[m5Idx];
         var m5Ema50 = m5Ema50Series[m5Idx];
-        var m5Bias = m5Ema20 > m5Ema50 ? 'BULLISH' : (m5Ema20 < m5Ema50 ? 'BEARISH' : 'NEUTRAL');
+        var m5Atr = m5AtrSeries[m5Idx] || 0;
+        var m5Spread = Math.abs(m5Ema20 - m5Ema50);
+        var m5Chop = m5Atr > 0 && m5Spread < 0.5 * m5Atr;
+        var m5Bias = m5Chop ? 'CHOP' : (m5Ema20 > m5Ema50 ? 'BULLISH' : (m5Ema20 < m5Ema50 ? 'BEARISH' : 'NEUTRAL'));
 
+        // M1 Indicators: EMA(9), RSI(14), ATR(14)
         var m1Closes = m1List.map(function (c) { return c.close; });
         var m1Ema9Series = computeEmaSeries(m1Closes, 9);
-        var idx = m1List.length - 2; // latest closed M1 candle
+        var m1RsiSeries = computeRsiSeries(m1Closes, 14);
+        var m1AtrSeries = computeAtrSeries(m1List, 14);
+        var idx = m1List.length - 2; // latest completed M1 candle
         var c = m1List[idx];
-        var prev = m1List[idx - 1];
         var m1Ema9 = m1Ema9Series[idx];
+        var m1Rsi = m1RsiSeries[idx];
+        var m1Atr = m1AtrSeries[idx] || 0;
 
-        var body = Math.abs(c.close - c.open);
-        var range = Math.max(c.high - c.low, 1e-9);
-        var lowerWick = Math.min(c.open, c.close) - c.low;
-        var upperWick = c.high - Math.max(c.open, c.close);
+        // Check RSI pullback/rally across the latest closed bar or the prior 2 pullback bars
+        var recentRsis = [m1Rsi];
+        if (idx - 1 >= 0) recentRsis.push(m1RsiSeries[idx - 1]);
+        if (idx - 2 >= 0) recentRsis.push(m1RsiSeries[idx - 2]);
 
-        var bullPullbackWick =
-            c.close > m1Ema9 &&
-            c.close >= c.open &&
-            (c.low <= m1Ema9 || (prev && prev.low <= m1Ema9)) &&
-            lowerWick >= Math.max(body * 0.6, range * 0.25) &&
-            lowerWick > upperWick;
+        var hadBullPullbackRsi = recentRsis.some(function (r) { return r >= 35 && r <= 48; });
+        var hadBearRallyRsi = recentRsis.some(function (r) { return r >= 52 && r <= 65; });
 
-        var bullRejectionWick =
-            c.close > m1Ema9 &&
-            lowerWick >= Math.max(body * 1.25, range * 0.42) &&
-            lowerWick > upperWick * 1.3;
+        // ATR-based SL/TP with minimum 25 * pipSize ($2.50 on XAUUSD) and 1:1.8 R:R
+        var minSlDist = 25 * pipSize;
+        var slDistance = Math.max(2.5 * m1Atr, minSlDist);
+        var tpDistance = 1.8 * slDistance;
 
-        var bullEngulfing =
-            prev &&
-            prev.close < prev.open &&
-            c.close > c.open &&
-            c.close > m1Ema9 &&
-            c.close >= prev.open &&
-            c.open <= prev.close;
+        var baseMetrics = {
+            m15Bias: m15Bias,
+            m5Bias: m5Bias,
+            m15Ema20: Number(m15Ema20.toFixed(5)),
+            m15Ema50: Number(m15Ema50.toFixed(5)),
+            m15Atr: Number(m15Atr.toFixed(5)),
+            m5Ema20: Number(m5Ema20.toFixed(5)),
+            m5Ema50: Number(m5Ema50.toFixed(5)),
+            m5Atr: Number(m5Atr.toFixed(5)),
+            m1Ema9: Number(m1Ema9.toFixed(5)),
+            m1Rsi: Number(m1Rsi.toFixed(1)),
+            m1Atr: Number(m1Atr.toFixed(5)),
+            slDistance: Number(slDistance.toFixed(meta.decimals)),
+            tpDistance: Number(tpDistance.toFixed(meta.decimals)),
+            lastM1Close: c.close,
+            lastM1Time: c.time
+        };
 
-        var bearPullbackWick =
-            c.close < m1Ema9 &&
-            c.close <= c.open &&
-            (c.high >= m1Ema9 || (prev && prev.high >= m1Ema9)) &&
-            upperWick >= Math.max(body * 0.6, range * 0.25) &&
-            upperWick > lowerWick;
+        // Chop / Flat Market Filter
+        if (m15Chop || m5Chop) {
+            return makeWait(
+                'Chop/Flat filter active (|EMA20-EMA50| < 0.5*ATR14 on ' + (m15Chop && m5Chop ? 'M15 & M5' : (m15Chop ? 'M15' : 'M5')) + ') — skipping whipsaw market',
+                Object.assign({}, baseMetrics, { chopFiltered: true })
+            );
+        }
 
-        var bearRejectionWick =
-            c.close < m1Ema9 &&
-            upperWick >= Math.max(body * 1.25, range * 0.42) &&
-            upperWick > lowerWick * 1.3;
-
-        var bearEngulfing =
-            prev &&
-            prev.close > prev.open &&
-            c.close < c.open &&
-            c.close < m1Ema9 &&
-            c.close <= prev.open &&
-            c.open >= prev.close;
+        // Higher-timeframe alignment check
+        if (m15Bias !== m5Bias || (m15Bias !== 'BULLISH' && m15Bias !== 'BEARISH')) {
+            return makeWait(
+                'HTF misalignment (M15 ' + m15Bias + ' vs M5 ' + m5Bias + ') — waiting for M15+M5 trend confluence',
+                baseMetrics
+            );
+        }
 
         var signal = 'WAIT';
         var triggerType = 'NONE';
         var reason = '';
 
-        if (m5Bias === 'BULLISH') {
-            if (bullEngulfing) {
+        if (m15Bias === 'BULLISH' && m5Bias === 'BULLISH') {
+            var bullishCloseAboveEma9 = c.close > c.open && c.close > m1Ema9;
+            if (hadBullPullbackRsi && bullishCloseAboveEma9) {
                 signal = 'BUY';
-                triggerType = 'BULLISH_ENGULFING';
-                reason = 'M5 Bullish (EMA20 > EMA50) + M1 bullish engulfing close above EMA9';
-            } else if (bullPullbackWick || bullRejectionWick) {
-                signal = 'BUY';
-                triggerType = 'BULLISH_REJECTION_WICK';
-                reason = 'M5 Bullish (EMA20 > EMA50) + M1 pullback/rejection wick close above EMA9';
+                triggerType = 'MTF_TREND_RSI_PULLBACK_BUY';
+                reason = 'M15+M5 Bullish + M1 RSI(' + m1Rsi.toFixed(1) + ') pullback (35-48) + bullish close > EMA9';
+            } else if (!hadBullPullbackRsi) {
+                reason = 'M15+M5 Bullish, waiting for M1 RSI(14) pullback into 35-48 (now ' + m1Rsi.toFixed(1) + ')';
             } else {
-                reason = 'M5 Bullish (EMA20 > EMA50), waiting for M1 pullback/rejection wick or engulfing above EMA9';
+                reason = 'M15+M5 Bullish & RSI pullback armed, waiting for bullish M1 close > EMA9';
             }
-        } else if (m5Bias === 'BEARISH') {
-            if (bearEngulfing) {
+        } else if (m15Bias === 'BEARISH' && m5Bias === 'BEARISH') {
+            var bearishCloseBelowEma9 = c.close < c.open && c.close < m1Ema9;
+            if (hadBearRallyRsi && bearishCloseBelowEma9) {
                 signal = 'SELL';
-                triggerType = 'BEARISH_ENGULFING';
-                reason = 'M5 Bearish (EMA20 < EMA50) + M1 bearish engulfing close below EMA9';
-            } else if (bearPullbackWick || bearRejectionWick) {
-                signal = 'SELL';
-                triggerType = 'BEARISH_REJECTION_WICK';
-                reason = 'M5 Bearish (EMA20 < EMA50) + M1 rejection wick close below EMA9';
+                triggerType = 'MTF_TREND_RSI_PULLBACK_SELL';
+                reason = 'M15+M5 Bearish + M1 RSI(' + m1Rsi.toFixed(1) + ') rally (52-65) + bearish close < EMA9';
+            } else if (!hadBearRallyRsi) {
+                reason = 'M15+M5 Bearish, waiting for M1 RSI(14) rally into 52-65 (now ' + m1Rsi.toFixed(1) + ')';
             } else {
-                reason = 'M5 Bearish (EMA20 < EMA50), waiting for M1 rejection wick or engulfing below EMA9';
+                reason = 'M15+M5 Bearish & RSI rally armed, waiting for bearish M1 close < EMA9';
             }
-        } else {
-            reason = 'M5 Neutral (EMA20 == EMA50), waiting for directional bias';
         }
 
-        return {
+        return Object.assign({}, baseMetrics, {
             signal: signal,
-            m5Bias: m5Bias,
             triggerType: triggerType,
-            reason: reason,
-            m5Ema20: Number(m5Ema20.toFixed(5)),
-            m5Ema50: Number(m5Ema50.toFixed(5)),
-            m1Ema9: Number(m1Ema9.toFixed(5)),
-            lastM1Close: c.close,
-            lastM1Time: c.time
-        };
+            chopFiltered: false,
+            reason: reason
+        });
     }
 
     // =========================================================================
@@ -764,7 +905,7 @@
     }
 
     function createTickerAllProxyProvider() {
-        var currentAccountId = DEFAULT_ACCOUNT_ID;
+        var currentAccountId = '';
         var pollTimer = null;
         var lastAccountPositions = [];
 
@@ -772,13 +913,13 @@
             var appCfg = window.PipTraderConfig;
             var rawId = (cfg && cfg.accountId !== undefined && String(cfg.accountId).trim() !== '')
                 ? cfg.accountId
-                : (currentAccountId || (appCfg && typeof appCfg.getTickerAllAccountId === 'function' && appCfg.getTickerAllAccountId()) || DEFAULT_ACCOUNT_ID);
+                : (currentAccountId || (appCfg && typeof appCfg.getTickerAllAccountId === 'function' && appCfg.getTickerAllAccountId()) || '');
             var cleanId = String(rawId || '').trim();
             if (!cleanId || /[/?#\s]/.test(cleanId)) {
                 throw createClassifiedError(
                     'ACCOUNT_NOT_FOUND',
-                    'Valid Account ID Required',
-                    'Enter a single valid TickerAll Account ID in App Settings.',
+                    'MT5 Login Required',
+                    'Sign in with your MT5 broker credentials or click Load Demo Preset.',
                     0
                 );
             }
@@ -1132,15 +1273,13 @@
                 var idStr = String((params && params.ticket) || '').trim();
                 var sl = Number((params && params.sl) || 0);
                 var tp = Number((params && params.tp) || 0);
-                var path = '/v1/accounts/' + encodeURIComponent(accId) + '/positions/' + encodeURIComponent(idStr);
+                var posPath = '/v1/accounts/' + encodeURIComponent(accId) + '/positions/' + encodeURIComponent(idStr);
+                var ordPath = '/v1/accounts/' + encodeURIComponent(accId) + '/orders/' + encodeURIComponent(idStr);
                 var body = {
                     stopLoss: sl > 0 ? sl : null,
                     takeProfit: tp > 0 ? tp : null
                 };
-                return proxyMutate('PATCH', path, body).then(function (res) {
-                    if (!res.ok) {
-                        throw classifyHttpFailure('PATCH ' + path, res);
-                    }
+                function formatModResult(res) {
                     var data = parseJsonSafe(res.text) || {};
                     return {
                         ticketId: idStr,
@@ -1149,6 +1288,18 @@
                         data: data,
                         statusMessage: 'Modified #' + idStr + ' (SL ' + sl + ', TP ' + tp + ')'
                     };
+                }
+                return proxyMutate('PATCH', posPath, body).then(function (res) {
+                    if (res.ok) return formatModResult(res);
+                    if (res.status === 404 || res.status === 405) {
+                        return proxyMutate('PATCH', ordPath, body).then(function (res2) {
+                            if (!res2.ok) {
+                                throw classifyHttpFailure('PATCH ' + ordPath, res2);
+                            }
+                            return formatModResult(res2);
+                        });
+                    }
+                    throw classifyHttpFailure('PATCH ' + posPath, res);
                 });
             },
 
@@ -1236,6 +1387,68 @@
                         return self.getRates(sym, tf, estimatedCount);
                     }
                     throw classifyHttpFailure('GET ' + path, res);
+                });
+            },
+
+            getTradeHistory: function (overrideCfg) {
+                var accId;
+                try {
+                    accId = resolveAccountId(overrideCfg);
+                } catch (e) {
+                    return Promise.reject(e);
+                }
+                var path = '/v1/accounts/' + encodeURIComponent(accId) + '/history';
+                return proxyGet(path).then(function (res) {
+                    if (!res.ok) {
+                        if (res.status === 404 || res.status === 405) return [];
+                        throw classifyHttpFailure('GET ' + path, res);
+                    }
+                    var data = parseJsonSafe(res.text) || [];
+                    var rawList = Array.isArray(data)
+                        ? data
+                        : (data.history || data.trades || data.deals || data.orders || data.positions || data.data || []);
+                    if (!Array.isArray(rawList)) return [];
+                    return rawList.map(function (item) {
+                        if (!item || typeof item !== 'object') return null;
+                        var ticket = pickField(item, ['ticket', 'id', 'positionId', 'orderId', 'dealId', 'Ticket']);
+                        var symbol = String(pickField(item, ['symbol', 'Symbol', 'instrument', 'pair']) || '').trim();
+                        var rawSide = pickField(item, ['side', 'Side', 'type', 'Type', 'direction', 'Direction']);
+                        var sideUpper = String(rawSide || '').toUpperCase();
+                        // Skip balance/deposit/credit rows that have no symbol
+                        if (!symbol && (sideUpper.indexOf('BALANCE') !== -1 || sideUpper.indexOf('CREDIT') !== -1 || sideUpper.indexOf('DEPOSIT') !== -1)) {
+                            return null;
+                        }
+                        var isSell = rawSide === 1 || sideUpper.indexOf('SELL') !== -1 || sideUpper === 'SHORT';
+                        var lot = Number(pickField(item, ['volume', 'lots', 'lot', 'lotSize', 'quantity', 'Volume']) || 0.01);
+                        var entry = Number(pickField(item, ['openPrice', 'entryPrice', 'priceOpen', 'entry', 'price']) || 0);
+                        var closePrice = Number(pickField(item, ['closePrice', 'priceClose', 'exitPrice', 'close']) || 0);
+                        var profit = Number(pickField(item, ['profit', 'realizedPnl', 'pnl', 'netProfit', 'Profit']) || 0);
+                        var commission = Number(pickField(item, ['commission', 'fee']) || 0);
+                        var swap = Number(pickField(item, ['swap']) || 0);
+                        var netPnl = isFinite(profit) ? Number((profit + (isFinite(commission) ? commission : 0) + (isFinite(swap) ? swap : 0)).toFixed(2)) : 0;
+                        var rawTime = pickField(item, ['closeTime', 'closedAt', 'time', 'timestamp', 'updatedAt', 'openTime']);
+                        var ts = Date.now();
+                        if (typeof rawTime === 'number') {
+                            ts = rawTime < 1e12 ? rawTime * 1000 : rawTime;
+                        } else if (typeof rawTime === 'string' && rawTime) {
+                            var parsedTs = Date.parse(rawTime);
+                            if (!isNaN(parsedTs)) ts = parsedTs;
+                        }
+                        return {
+                            ticket: ticket != null ? String(ticket) : ('H-' + ts),
+                            symbol: symbol || 'MT5',
+                            side: isSell ? 'SELL' : 'BUY',
+                            lot: isFinite(lot) && lot > 0 ? lot : 0.01,
+                            entry: isFinite(entry) ? entry : 0,
+                            closePrice: isFinite(closePrice) ? closePrice : 0,
+                            pnl: netPnl,
+                            timestamp: ts,
+                            closedAt: new Date(ts).toISOString(),
+                            reason: String(pickField(item, ['comment', 'reason', 'closeReason']) || 'Closed'),
+                            accountId: accId,
+                            source: 'tickerall'
+                        };
+                    }).filter(Boolean).sort(function (a, b) { return b.timestamp - a.timestamp; });
                 });
             },
 
@@ -1412,12 +1625,15 @@
             return evaluateRobotSignalFromCandles(candles);
         },
 
-        evaluateScalpSignal: function (m1Candles, m5Candles) {
-            return evaluateMultiTimeframeScalpSignal(m1Candles, m5Candles);
+        evaluateScalpSignal: function (m1Candles, m5Candles, m15Candles, symbolCode) {
+            return evaluateMultiTimeframeScalpSignal(m1Candles, m5Candles, m15Candles, symbolCode);
         },
 
+        computeAtrSeries: computeAtrSeries,
+        calculateRiskAdjustedLot: calculateRiskAdjustedLot,
         inferDecimalsAndPip: inferDecimalsAndPip,
         isGoldSymbol: isGoldSymbol,
+        httpRequest: httpRequest,
 
         runBridgeDryRun: function (opts) {
             var cfg = opts || {};
@@ -1525,11 +1741,11 @@
                 var decimals = meta.decimals;
                 var gold = isGoldSymbol(exactCode);
 
-                var requestedSlPips = Number(order.slPips || 6);
-                var requestedTpPips = Number(order.tpPips || 12);
-                // Enforce minimum stop distance of at least 15 pips ($1.50) on Gold so broker stop-level rules never reject orders
-                var effectiveSlPips = gold ? Math.max(15, requestedSlPips) : Math.max(1, requestedSlPips);
-                var effectiveTpPips = gold ? Math.max(30, requestedTpPips) : Math.max(1, requestedTpPips);
+                var requestedSlPips = Number(order.slPips || 25);
+                var requestedTpPips = Number(order.tpPips || 45);
+                // Enforce minimum stop distance of at least 25 pips ($2.50) on Gold (1:1.8 R:R default)
+                var effectiveSlPips = gold ? Math.max(25, requestedSlPips) : Math.max(10, requestedSlPips);
+                var effectiveTpPips = gold ? Math.max(45, requestedTpPips) : Math.max(18, requestedTpPips);
                 var slDist = effectiveSlPips * pipSize;
                 var tpDist = effectiveTpPips * pipSize;
 
@@ -1540,9 +1756,9 @@
                     ? Number(explicitTp.toFixed(decimals))
                     : (refPrice > 0 ? Number((sideUpper === 'BUY' ? refPrice + tpDist : refPrice - tpDist).toFixed(decimals)) : 0);
 
-                // Even if an explicit SL was passed for Gold, verify it respects >= $1.50 minimum distance from live entry
+                // Even if an explicit SL was passed for Gold, verify it respects >= $2.50 minimum distance from live entry
                 if (gold && refPrice > 0 && slPrice > 0) {
-                    var minGoldStop = 15 * pipSize; // $1.50
+                    var minGoldStop = 25 * pipSize; // $2.50
                     if (sideUpper === 'BUY' && (refPrice - slPrice) < minGoldStop) {
                         slPrice = Number((refPrice - minGoldStop).toFixed(decimals));
                     } else if (sideUpper === 'SELL' && (slPrice - refPrice) < minGoldStop) {
@@ -1608,6 +1824,72 @@
                 from: params.from || '',
                 to: params.to || ''
             });
+        },
+
+        // Create a per-user MT5/MT4 session via POST /v1/sessions (never logs or stores password)
+        createSession: function (creds) {
+            var brokerPlatform = String((creds && creds.broker) || 'MT5').trim().toUpperCase();
+            if (brokerPlatform !== 'MT4' && brokerPlatform !== 'MT5') brokerPlatform = 'MT5';
+            var server = String((creds && creds.server) || '').trim();
+            var accountNum = Number(String((creds && creds.account) || '').trim());
+            var password = String((creds && creds.password) || '');
+            var terminalType = String((creds && creds.terminalType) || 'MOBILE').trim().toUpperCase();
+
+            if (!server) {
+                return Promise.reject(createClassifiedError('INVALID_CREDENTIALS', 'Broker Server Required', 'Enter your MT5/MT4 broker server (e.g. JustMarkets-Demo).', 0));
+            }
+            if (!isFinite(accountNum) || accountNum <= 0) {
+                return Promise.reject(createClassifiedError('INVALID_CREDENTIALS', 'Valid Login ID Required', 'Enter your numeric MT5/MT4 Login ID.', 0));
+            }
+            if (!password) {
+                return Promise.reject(createClassifiedError('INVALID_CREDENTIALS', 'Password Required', 'Enter your MT5/MT4 investor/trading password.', 0));
+            }
+
+            var payload = {
+                broker: brokerPlatform,
+                server: server,
+                account: accountNum,
+                password: password,
+                terminalType: terminalType
+            };
+            var path = '/v1/sessions';
+            return httpRequest('POST', joinProxyUrl(path), {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'Idempotency-Key': generateIdempotencyKey()
+            }, payload).catch(function (err) {
+                throw classifyNetworkFailure(err);
+            }).then(function (res) {
+                if (!res.ok) {
+                    throw classifyHttpFailure('POST ' + path, res);
+                }
+                var raw = parseJsonSafe(res.text) || {};
+                var sessionObj = raw.session || raw.account || raw.data || raw;
+                var accountId = String(
+                    pickField(sessionObj, ['accountId', 'id', 'account_id', 'sessionId']) ||
+                    pickField(raw, ['accountId', 'id', 'account_id', 'sessionId']) ||
+                    ''
+                ).trim();
+                if (!accountId) {
+                    throw createClassifiedError('SESSION_CREATE_FAILED', 'Session Created Without Account ID', 'TickerAll did not return an accountId in POST /v1/sessions response.', res.status);
+                }
+                var loginStr = String(accountNum);
+                var maskedLogin = '****' + (loginStr.length >= 4 ? loginStr.slice(-4) : loginStr);
+                return {
+                    accountId: accountId,
+                    server: server,
+                    platform: brokerPlatform,
+                    maskedLogin: maskedLogin,
+                    raw: sessionObj
+                };
+            });
+        },
+
+        getTradeHistory: function (overrideCfg) {
+            if (!activeProvider || typeof activeProvider.getTradeHistory !== 'function') {
+                return Promise.resolve([]);
+            }
+            return activeProvider.getTradeHistory(overrideCfg);
         },
 
         // Free an unused per-user demo slot via DELETE /v1/accounts/{accountId},

@@ -89,6 +89,8 @@ class MainActivity : ComponentActivity() {
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
     private var webViewRef: WebView? = null
     private var isLightTheme by mutableStateOf(false)
+    @Volatile
+    private var backgroundEaActive: Boolean = false
 
     private val photoPickerLauncher = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -242,6 +244,29 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun setBackgroundExecutionActive(active: Boolean) {
+            backgroundEaActive = active
+        }
+
+        @JavascriptInterface
+        fun shareText(title: String, text: String) {
+            val cleanText = text.trim()
+            if (cleanText.isEmpty()) return
+            runOnUiThread {
+                runCatching {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, title.ifBlank { "PipTraderAI Performance Report" })
+                        putExtra(Intent.EXTRA_TEXT, cleanText)
+                    }
+                    startActivity(Intent.createChooser(shareIntent, title.ifBlank { "Share Report" }))
+                }.onFailure {
+                    Log.w(WEB_TAG, "Failed to launch share sheet: ${it.javaClass.simpleName}")
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun setThemeMode(light: Boolean) {
             runOnUiThread {
                 isLightTheme = light
@@ -377,7 +402,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        webViewRef?.onPause()
+        // Keep WebView JS/Web Worker running when the user switches to MetaTrader 5 while EA is active
+        if (!backgroundEaActive) {
+            webViewRef?.onPause()
+        }
         super.onPause()
     }
 
@@ -453,6 +481,7 @@ private fun PipTraderWebHostScreen(
                             "/brokerAdapter.js" -> "brokerAdapter.js" to "application/javascript"
                             "/apiVaultManager.js" -> "apiVaultManager.js" to "application/javascript"
                             "/backtestEngine.js" -> "backtestEngine.js" to "application/javascript"
+                            "/performanceReport.js" -> "performanceReport.js" to "application/javascript"
                             "/landingPage.js" -> "landingPage.js" to "application/javascript"
                             "/updateBanner.js" -> "updateBanner.js" to "application/javascript"
                             "/manifest.json" -> "manifest.json" to "application/manifest+json"
